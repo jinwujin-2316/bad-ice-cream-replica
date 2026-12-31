@@ -35,9 +35,6 @@ namespace BadIceCream
         private const float FruitY = 0.42f;
         private const float EnemyY = 0.42f;
 
-        private const int ScorePerFruit = 100;
-        private const int ClearBonus = 200;
-
         // 重来 = 重载场景；用静态标记告诉新场景「加载后直接开玩，不要回主菜单」
         private static bool s_autoStartOnLoad;
 
@@ -307,14 +304,14 @@ namespace BadIceCream
                 Destroy(_fruits[i].gameObject);
                 _fruits.RemoveAt(i);
 
-                Score += ScorePerFruit;
+                Score += GameConfig.ScorePerFruit;
                 _ui.Hud.SetScore(Score, true);
                 _ui.Hud.SetFruitCount(RemainingFruits, TotalFruits, true);
                 Debug.Log($"[Level] 吃到水果，剩余 {_fruits.Count}");
 
                 if (_fruits.Count == 0)
                 {
-                    Score += ClearBonus;
+                    Score += GameConfig.ClearBonus;
                     _ui.Hud.SetScore(Score);
                     Debug.Log("[Level] 全部水果收集完成 —— 过关！");
                     FinishLevel(true);

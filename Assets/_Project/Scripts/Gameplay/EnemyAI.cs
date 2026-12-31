@@ -4,14 +4,11 @@ using UnityEngine;
 namespace BadIceCream
 {
     /// <summary>
-    /// 敌人实体：每隔 stepInterval 秒，用 BFS 找到朝玩家的最短路并走一格。
+    /// 敌人实体：每隔 GameConfig.EnemyStepInterval 秒，用 BFS 找到朝玩家的最短路并走一格。
     /// 不依赖物理碰撞，和玩家一样按格子走；到达后通知 LevelController 判定是否抓到玩家。
     /// </summary>
     public sealed class EnemyAI : MonoBehaviour
     {
-        public float stepInterval = 0.45f;
-        public float moveDuration = 0.22f;
-
         /// <summary>当前所在格子（开始移动时就更新为目标格）。</summary>
         public Vector2Int Cell { get; private set; }
 
@@ -35,7 +32,7 @@ namespace BadIceCream
             _controller = controller;
             Cell = startCell;
             transform.position = controller.Grid.CellToWorld(startCell, transform.position.y);
-            _timer = 0f; // 先等一个 stepInterval 再动，进场不至于立刻贴脸
+            _timer = 0f; // 先等一个步长间隔再动，进场不至于立刻贴脸
         }
 
         private void Update()
@@ -45,7 +42,7 @@ namespace BadIceCream
             if (_moving)
             {
                 _elapsed += Time.deltaTime;
-                float t = Mathf.Clamp01(_elapsed / moveDuration);
+                float t = Mathf.Clamp01(_elapsed / GameConfig.EnemyMoveDuration);
                 transform.position = Vector3.Lerp(_from, _to, t);
                 if (t >= 1f)
                 {
@@ -56,7 +53,7 @@ namespace BadIceCream
             }
 
             _timer += Time.deltaTime;
-            if (_timer < stepInterval) return;
+            if (_timer < GameConfig.EnemyStepInterval) return;
             _timer = 0f;
             TryStep();
         }
