@@ -1,0 +1,79 @@
+using UnityEngine;
+
+namespace BadIceCream
+{
+    /// <summary>
+    /// 玩家实体：方向键 / WASD 在格子间移动，目标格不可走就不动。
+    /// 移动是一格一格补间过去的（moveDuration 秒一格），到达后通知 LevelController。
+    /// </summary>
+    public sealed class PlayerController : MonoBehaviour
+    {
+        // 格子坐标里 row 越小越靠屏幕上方，所以“上”是 (0,-1)
+        private static readonly Vector2Int Up = new Vector2Int(0, -1);
+        private static readonly Vector2Int Down = new Vector2Int(0, 1);
+        private static readonly Vector2Int Left = new Vector2Int(-1, 0);
+        private static readonly Vector2Int Right = new Vector2Int(1, 0);
+
+        public float moveDuration = 0.12f;
+
+        /// <summary>当前所在格子（移动开始时就更新为目标格）。</summary>
+        public Vector2Int Cell { get; private set; }
+
+        /// <summary>失败/过关后由 LevelController 关掉。</summary>
+        public bool InputEnabled { get; set; } = true;
+
+        private LevelController _controller;
+        private bool _moving;
+        private float _elapsed;
+        private Vector3 _from;
+        private Vector3 _to;
+
+        public void Init(LevelController controller, Vector2Int startCell)
+        {
+            _controller = controller;
+            Cell = startCell;
+            transform.position = controller.Grid.CellToWorld(startCell, transform.position.y);
+        }
+
+        private void Update()
+        {
+            if (_controller == null) return;
+
+            if (_moving)
+            {
+                _elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(_elapsed / moveDuration);
+                transform.position = Vector3.Lerp(_from, _to, t);
+                if (t >= 1f)
+                {
+                    _moving = false;
+                    _controller.OnPlayerEnteredCell(Cell, this);
+                }
+                return;
+            }
+
+            if (!InputEnabled || _controller.IsFinished) return;
+
+            Vector2Int dir = ReadDirection();
+            if (dir == Vector2Int.zero) return;
+
+            Vector2Int next = Cell + dir;
+            if (!_controller.Grid.IsWalkable(next)) return;
+
+            Cell = next;
+            _from = transform.position;
+            _to = _controller.Grid.CellToWorld(next, _from.y);
+            _elapsed = 0f;
+            _moving = true;
+        }
+
+        private static Vector2Int ReadDirection()
+        {
+            if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) return Up;
+            if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) return Down;
+            if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) return Left;
+            if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) return Right;
+            return Vector2Int.zero;
+        }
+    }
+}

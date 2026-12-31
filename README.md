@@ -3,7 +3,7 @@
 > 学习用复刻项目：用 Unity 6 + URP 2D 重做 Nitrome 经典小游戏《Bad Ice-Cream》的核心玩法（网格冰面 / 破冰 / 收集水果 / 躲避敌人）。
 > 不含任何原版美术与音频资源，画面全部使用占位图形，仅用于个人学习与作品集展示。
 
-**当前状态**：`L1.0 起步`（场景骨架：正交 60° 俯视相机 + 地面 + 灯光，尚无游戏逻辑） → **目标**：`L3.3 稳线` + `L4.3 亮点（关卡可解性验证闭环）`
+**当前状态**：`L1.1 待运行验证`（场景骨架 + 玩家 / 水果 / 敌人三个实体，WASD 网格移动、吃水果、BFS 敌人追逐，结果输出到 Console） → **目标**：`L3.3 稳线` + `L4.3 亮点（关卡可解性验证闭环）`
 
 | 项 | 内容 |
 | --- | --- |
@@ -42,7 +42,7 @@
 
 | 档位 | 硬指标 | 状态 | 证据 |
 | --- | --- | --- | --- |
-| L1.1 能编译能跑 | 场景能运行、核心动作有可见输出 | [ ] 进行中 | — |
+| L1.1 能编译能跑 | 场景能运行、核心动作有可见输出 | [ ] 待运行验证 | 已编译通过（batchmode 0 error）；`Game` 对象 + 5 个脚本，待 Play 确认 |
 | L1.2 有简易反馈 | 按键/点击触发，结果能在界面看到 | [ ] | — |
 | L1.3 闭环成立 | 开始→胜负→结算→重开，连玩 3 次不崩 | [ ] | — |
 | L2.1 界面成体系 | 主界面/战斗界面/结算界面分离，命名有规范 | [ ] | — |
@@ -114,7 +114,10 @@ DEVLOG.md                   # 开发日志（按迭代追加）
 
 **命名规范**：脚本/类 `PascalCase`；资源前缀 `PF_`(Prefab) `SO_`(ScriptableObject) `SC_`(Scene) `T_`(Texture) `M_`(Material) `UI_`(UI 元素) `LV_`(关卡配置)；事件 `OnXxx`；私有字段 `_camelCase`。
 
-**当前实际情况**（2026-12-31）：已建 `Assets/_Project/Scenes/Boot.unity`（已加入 Build Settings）：`Main Camera`（正交相机，Euler X=60° 俯视，正交尺寸 5，实色背景）、`Ground`（Plane 17×13 单位，冰蓝 `M_Ground` 材质，位于 `Assets/_Project/Art/Materials/`）、`Directional Light`、`Global Volume`。`_Project/` 下其余目录（Scripts、Config、Prefabs、Tests）尚未创建；`Assets/Scenes/SampleScene.unity` 为模板遗留、未加入构建。
+**当前实际情况**（2026-12-31）：
+- `Assets/_Project/Scenes/Boot.unity`（Build Settings 唯一场景）：`Main Camera`（正交，Euler X=60°，Size 5，实色背景）、`Ground`（Plane 19×13.5 单位，`M_Ground` 材质）、`Directional Light`、`Global Volume`、`Game`（挂 `LevelController`，运行时生成棋盘与实体）
+- `Assets/_Project/Scripts/Gameplay/`：`LevelGrid`（纯 C# 地图解析/坐标换算/可通行判断）、`LevelController`（写死 13×9 地图，占位方块生成地板/冰墙/冰块，生成并管理实体，Debug.Log 判定结果）、`PlayerController`（WASD/方向键网格移动）、`Fruit`（占位球体 + 悬浮动画）、`EnemyAI`（每 0.45s 用 BFS 最短路朝玩家走一格）
+- 尚未创建：Config（SO 配置）、UI、Save、Tests、Prefabs；`Assets/Scenes/SampleScene.unity` 为模板遗留，未加入构建
 
 ---
 
@@ -243,7 +246,7 @@ flowchart LR
 
 ## 10. 已知问题
 
-- [ ] 当前只有场景骨架（相机 / 地面 / 灯光），**没有任何游戏逻辑**，无法游玩
+- [ ] 当前只有占位方块与三个实体（玩家 / 水果 / 敌人），胜负只打印在 Console，**没有 UI、冰砖不可破坏、无重开**
 - [ ] 暂无测试、无存档、无打包验证
 - [ ] 美术全部为占位图形，手感（移动/破冰节奏）尚未调
 
