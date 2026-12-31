@@ -3,7 +3,7 @@
 > 学习用复刻项目：用 Unity 6 + URP 2D 重做 Nitrome 经典小游戏《Bad Ice-Cream》的核心玩法（网格冰面 / 破冰 / 收集水果 / 躲避敌人）。
 > 不含任何原版美术与音频资源，画面全部使用占位图形，仅用于个人学习与作品集展示。
 
-**当前状态**：`L1.0 起步`（工程初始化完成，尚无游戏逻辑） → **目标**：`L3.3 稳线` + `L4.3 亮点（关卡可解性验证闭环）`
+**当前状态**：`L1.0 起步`（场景骨架：正交 60° 俯视相机 + 地面 + 灯光，尚无游戏逻辑） → **目标**：`L3.3 稳线` + `L4.3 亮点（关卡可解性验证闭环）`
 
 | 项 | 内容 |
 | --- | --- |
@@ -74,7 +74,7 @@
 
 1. `git clone <repo-url>` 后，用 Unity Hub「Add project from disk」选择根目录
 2. 用 6000.0.57f1 打开，等待首次导入完成
-3. 打开 `Assets/_Project/Scenes/Boot.unity`（**当前阶段**：`Assets/Scenes/SampleScene.unity`）
+3. 打开 `Assets/_Project/Scenes/Boot.unity`
 4. 点击 Play
 
 ### 测试
@@ -114,7 +114,7 @@ DEVLOG.md                   # 开发日志（按迭代追加）
 
 **命名规范**：脚本/类 `PascalCase`；资源前缀 `PF_`(Prefab) `SO_`(ScriptableObject) `SC_`(Scene) `T_`(Texture) `M_`(Material) `UI_`(UI 元素) `LV_`(关卡配置)；事件 `OnXxx`；私有字段 `_camelCase`。
 
-**当前实际情况**：仅有 `Assets/Scenes/SampleScene.unity`、`Assets/InputSystem_Actions.inputactions` 与模板自带文件夹，上述 `_Project/` 目录在 L1.1 阶段开始搭建。
+**当前实际情况**（2026-12-31）：已建 `Assets/_Project/Scenes/Boot.unity`（已加入 Build Settings）：`Main Camera`（正交相机，Euler X=60° 俯视，正交尺寸 5，实色背景）、`Ground`（Plane 17×13 单位，冰蓝 `M_Ground` 材质，位于 `Assets/_Project/Art/Materials/`）、`Directional Light`、`Global Volume`。`_Project/` 下其余目录（Scripts、Config、Prefabs、Tests）尚未创建；`Assets/Scenes/SampleScene.unity` 为模板遗留、未加入构建。
 
 ---
 
@@ -243,7 +243,7 @@ flowchart LR
 
 ## 10. 已知问题
 
-- [ ] 当前只有 URP 空模板，**没有任何游戏逻辑**，无法游玩
+- [ ] 当前只有场景骨架（相机 / 地面 / 灯光），**没有任何游戏逻辑**，无法游玩
 - [ ] 暂无测试、无存档、无打包验证
 - [ ] 美术全部为占位图形，手感（移动/破冰节奏）尚未调
 

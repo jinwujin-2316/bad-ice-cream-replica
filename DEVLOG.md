@@ -75,3 +75,36 @@
 - 配置 git 身份、`git init`、首次提交
 - 新建 `Assets/_Project/` 目录结构，用占位方块在 `SampleScene` 拼一张最小地图
 - 做出「方向键移动 + 吃到水果」的可见输出，提交 `feat:` 并回来更新本条上方的新条目
+
+---
+
+## 2026-12-31 · [L1.1 进行中] 新建 Boot 场景：正交相机 60° 俯视 + 地面
+
+**目标**：搭建游戏场景骨架——新场景、地面、正交相机、60° 俯视；为 L1.1 的网格渲染做准备。
+
+**提交**：`feat: 新建 Boot 场景，正交 60° 俯视相机与冰面地面`
+
+### 做了什么
+- 新建 `Assets/_Project/Scenes/Boot.unity` 并设为 Build Settings 唯一场景（`SampleScene` 留在工程里不参与构建）
+- `Main Camera`：`orthographic = true`，`orthographic size = 5`，Euler `(60, 0, 0)`，位置 `(0, 17.32, -10)`，SolidColor 深蓝背景
+- `Ground`：Plane 原始网格，缩放 `(1.9, 1, 1.35)` = 19×13.5 单位（棋盘 13×9 留边），材质 `M_Ground`（URP/Lit 冰蓝，放 `Assets/_Project/Art/Materials/`）
+- 保留 `Directional Light`（软阴影）与 `Global Volume`（沿用模板 `SampleSceneProfile`），保证 URP 光照正常
+
+### 关键决定与取舍
+- **棋盘放在 XZ 平面（水平面），相机俯角 60°**：这样冰砖/墙可以用带高度的方块，60° 视角能看到侧面，接近原版 Bad Ice-Cream 的伪 3D 观感；纯 2D 正交（90°）只能看到顶面，冰块没有体积感
+- **为什么是 60° 俯角**：留 30° 侧向可见度，既能看清格子又不会太“平”；相机位置按 `pos = 目标点 - forward × 20` 反算（forward = (0,-sin60,cos60)），保证棋盘中心在视口正中
+- **正交尺寸取 5**：60° 俯视时地面深度会被压缩为 `sin60 ≈ 0.866`。16:9 下可见宽度 17.78、可见深度 11.55，13×9 的棋盘四周各留约 1.2–2.4 单位给后续 HUD；地面做到 19×13.5 保证四角不露背景
+- **地面不加碰撞体**：玩法是网格坐标逻辑，不靠物理碰撞；少一个组件少一个出错点
+- **场景用文本序列化直接写入**：Unity 编辑器正开着工程（有 `Unity.exe` 进程和 `Temp/UnityLockfile`），batchmode 会因项目锁失败，所以按 Unity 6 格式写了场景/材质并手配 `.meta` GUID
+
+### 验证
+- [x] 自定 GUID 全工程查重无冲突；Scene YAML 结构完整（21 个文档，SceneRoots 指向 4 个根 Transform）
+- [ ] **待确认**：Unity 编辑器当时未刷新（Editor.log 时间停在 21:06），需切回 Unity 等导入后打开 Boot 场景确认：地面是否水平、相机 60° 俯视、无 Console 报错
+
+### 踩坑与收获
+- 隔壁 arknights 工程是用仓库级 `user.name/email`，新仓库不继承 → 已写进全局 git config
+- git 未配置身份时无法提交；全局配置后 `git init` 一次成功
+
+### 下一步
+- 切回 Unity 打开 `Assets/_Project/Scenes/Boot.unity` 目视确认（相机/地面/光照）
+- 进入 L1.1 代码：`LevelGrid` 按写死的字符串地图在 XZ 平面生成冰墙/空地格子
