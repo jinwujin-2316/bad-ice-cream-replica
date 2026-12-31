@@ -19,3 +19,6 @@ MonoBehaviour:
   clearBonus: 200
   levels:
   - {fileID: 11400000, guid: 7e0c9925b771f9392aee3029f99ff368, type: 2}
+  - {fileID: 11400000, guid: b06df6adfa40e36efc0198db90a7ff4a, type: 2}
+  - {fileID: 11400000, guid: d986c36b0c57f83ea16ffeebb0a2d1e4, type: 2}
+  - {fileID: 11400000, guid: 7a4567596d93c9325cd849005168c5f9, type: 2}

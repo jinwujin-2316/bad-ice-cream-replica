@@ -130,5 +130,20 @@ namespace BadIceCream.Tests
             Assert.IsTrue(LevelSolver.Solve(new[] { "#####", "#...#", "#####" }).Note.Contains("没有玩家"));
             Assert.IsTrue(LevelSolver.Solve(new[] { "#####", "#P..#", "#####" }).Note.Contains("没有水果"));
         }
+
+        [Test]
+        public void ConfiguredLevels_AreAllSolvable()
+        {
+            var config = UnityEditor.AssetDatabase.LoadAssetAtPath<SO_GameConfig>("Assets/_Project/Config/SO_GameConfig.asset");
+            Assert.IsNotNull(config, "应能找到 SO_GameConfig.asset");
+            Assert.GreaterOrEqual(config.levels.Length, 4, "L4.2 起应至少配置 4 关");
+
+            foreach (SO_LevelConfig level in config.levels)
+            {
+                SolveResult r = LevelSolver.Solve(level);
+                Assert.IsTrue(r.Solved, $"{level.levelId}（{level.displayName}）应可解，实际：{r.Note}");
+                Assert.Greater(r.Moves, 0, $"{level.levelId} 的最少步数应 > 0");
+            }
+        }
     }
 }

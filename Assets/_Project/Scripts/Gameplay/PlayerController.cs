@@ -20,6 +20,9 @@ namespace BadIceCream
         /// <summary>失败/过关后由 LevelController 关掉。</summary>
         public bool InputEnabled { get; set; } = true;
 
+        /// <summary>是否正在两格之间补间（L4.2 自动回放测试用来等一步走完）。</summary>
+        public bool IsMoving => _moving;
+
         private LevelController _controller;
         private bool _moving;
         private float _elapsed;
@@ -52,17 +55,27 @@ namespace BadIceCream
 
             if (!InputEnabled || !_controller.IsPlaying) return;
 
-            Vector2Int dir = ReadDirection();
-            if (dir == Vector2Int.zero) return;
+            TryStep(ReadDirection());
+        }
+
+        /// <summary>
+        /// 朝 dir 尝试走一格：空闲、可操作、目标格可通行才起步。返回是否真的开始移动。
+        /// 输入（Update）与 L4.2 自动回放走的是同一个入口，所以回放验证的就是真实移动规则。
+        /// </summary>
+        public bool TryStep(Vector2Int dir)
+        {
+            if (_controller == null || _moving || !_controller.IsPlaying) return false;
+            if (dir == Vector2Int.zero) return false;
 
             Vector2Int next = Cell + dir;
-            if (!_controller.Grid.IsWalkable(next)) return;
+            if (!_controller.Grid.IsWalkable(next)) return false;
 
             Cell = next;
             _from = transform.position;
             _to = _controller.Grid.CellToWorld(next, _from.y);
             _elapsed = 0f;
             _moving = true;
+            return true;
         }
 
         private static Vector2Int ReadDirection()
