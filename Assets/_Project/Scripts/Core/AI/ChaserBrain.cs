@@ -1,0 +1,65 @@
+using UnityEngine;
+
+namespace BadIceCream
+{
+    /// <summary>
+    /// 范围追击（敌人类型 1，从原 EnemyAI 逻辑迁移而来）：
+    ///   · 与玩家的曼哈顿距离 ≤ aggroRange（0 = 不限距离）→ 用 GridPathfinder BFS 追玩家；
+    ///   · 范围外，或范围内但通往玩家的路被封死（BFS 无解）→ 原地左右/上下巡逻（PatrolRules）；
+    ///   · 玩家一旦进入范围且路通，立刻恢复追击。
+    /// 状态全在实例字段里，每个敌人一个实例；纯 C#，可直接 EditMode 测试。
+    /// </summary>
+    public sealed class ChaserBrain : IEnemyBrain
+    {
+        private readonly int _aggroRange;
+        private PatrolState _patrol;
+        private bool _chasing;
+
+        public ChaserBrain(SO_EnemyConfig config)
+        {
+            _aggroRange = config != null ? config.aggroRange : 0;
+            _patrol.Reset();
+        }
+
+        public string StateLabel
+        {
+            get
+            {
+                if (_chasing) return "追击中";
+                if (_patrol.Active) return $"范围外或封路 · {(_patrol.Axis == PatrolAxis.Horizontal ? "左右" : "上下")}巡逻";
+                return "待机";
+            }
+        }
+
+        public Vector2Int? Decide(EnemyBrainContext ctx)
+        {
+            if (ctx.Grid == null) return null;
+
+            bool inRange = _aggroRange <= 0 || Manhattan(ctx.Cell, ctx.PlayerCell) <= _aggroRange;
+            if (inRange)
+            {
+                Vector2Int? chase = GridPathfinder.FindNextStep(ctx.Grid, ctx.Cell, ctx.PlayerCell);
+                if (chase != null)
+                {
+                    _chasing = true;
+                    _patrol.Reset();
+                    return chase;
+                }
+            }
+
+            _chasing = false;
+            return PatrolRules.NextStep(ctx.Grid, ctx.Cell, ref _patrol);
+        }
+
+        public void Reset()
+        {
+            _chasing = false;
+            _patrol.Reset();
+        }
+
+        private static int Manhattan(Vector2Int a, Vector2Int b)
+        {
+            return Mathf.Abs(a.x - b.x) + Mathf.Abs(a.y - b.y);
+        }
+    }
+}

@@ -18,6 +18,9 @@ namespace BadIceCream
     ///   6. 功能扩展（冰块机制）：地图 'B' 与玩家空格生成的冰墙都是 IceBlock 实体；规则判定在纯逻辑 IceRules，
     ///      本类负责生成/销毁实体并同步 LevelGrid 的冰层（玩家移动、敌人 BFS 寻路自动把冰当障碍）。
     ///      空格破冰会破坏面前一整路连续冰墙；敌人追击路线被冰墙封死时由 PatrolRules 驱动原地左右/上下巡逻。
+    ///   7. 功能扩展 v4（多敌人类型）：敌人由 SO_EnemyConfig 配置（数值/外观/行为类型），
+    ///      决策交给 Core/AI 下的 IEnemyBrain 实现（范围追击 / 纯巡逻 / 巡逻+看见冲锋）；
+    ///      关卡用 'E'（默认敌人）+ enemySpawns（额外指定类型敌人）混合摆放。
     /// </summary>
     public sealed class LevelController : MonoBehaviour
     {
@@ -66,6 +69,8 @@ namespace BadIceCream
         // 功能扩展（冰块机制）：格子 → 冰块实体；与 LevelGrid 的冰层保持一致
         private readonly Dictionary<Vector2Int, IceBlock> _iceBlocks = new Dictionary<Vector2Int, IceBlock>();
         private readonly GameStateMachine _fsm = new GameStateMachine();
+        // 功能扩展 v4：每种敌人类型按配置的 color 缓存一份占位材质
+        private readonly Dictionary<SO_EnemyConfig, Material> _enemyMats = new Dictionary<SO_EnemyConfig, Material>();
         private Transform _entitiesRoot;
         private float _iceActionCooldownTimer;
         private GameEventBus _events;
@@ -420,22 +425,49 @@ namespace BadIceCream
                 _fruits.Add(fruit);
             }
 
-            // 实体 3：敌人
+            // 实体 3：敌人（功能扩展 v4）
+            //   地图字符 'E' → SO_GameConfig.defaultEnemy（默认类型）
+            //   关卡 enemySpawns 列表 → 指定类型（可在一关里混放多种敌人）
             var enemies = new List<EnemyAI>();
             foreach (Vector2Int cell in Grid.EnemyStarts)
+                enemies.Add(SpawnEnemy(cell, config.defaultEnemy));
+
+            SO_LevelConfig level = CurrentLevel;
+            if (level != null && level.enemySpawns != null)
             {
-                var enemyGo = CreatePrimitive(PrimitiveType.Cube, "Enemy_" + enemies.Count, entitiesRoot,
-                    Grid.CellToWorld(cell, EnemyY), new Vector3(0.8f, 0.8f, 0.8f), _enemyMat);
-                enemyGo.transform.rotation = Quaternion.Euler(0f, 45f, 0f);
-                var enemy = enemyGo.AddComponent<EnemyAI>();
-                enemy.Init(this, cell);
-                enemies.Add(enemy);
+                foreach (EnemySpawn spawn in level.enemySpawns)
+                {
+                    if (spawn == null || spawn.enemy == null) continue;
+                    enemies.Add(SpawnEnemy(new Vector2Int(spawn.x, spawn.y), spawn.enemy));
+                }
             }
             Enemies = enemies.ToArray();
 
             // 实体 4：冰块（地图里的 'B' 也生成实体，可被空格破坏；玩家造的冰墙走同一个生成入口）
             var initialIce = new List<Vector2Int>(Grid.IceCells);
             foreach (Vector2Int cell in initialIce) SpawnIceBlock(cell);
+        }
+
+        /// <summary>生成一个敌人：外观（颜色/缩放）与行为（Brain/节奏）都来自它的 SO_EnemyConfig。</summary>
+        private EnemyAI SpawnEnemy(Vector2Int cell, SO_EnemyConfig enemyConfig)
+        {
+            float scale = enemyConfig != null && enemyConfig.scale > 0f ? enemyConfig.scale : 1f;
+            string id = enemyConfig != null && !string.IsNullOrEmpty(enemyConfig.enemyId) ? enemyConfig.enemyId : "E";
+            var enemyGo = CreatePrimitive(PrimitiveType.Cube, $"Enemy_{id}_{cell.x}_{cell.y}", _entitiesRoot,
+                Grid.CellToWorld(cell, EnemyY * scale), new Vector3(0.8f, 0.8f, 0.8f) * scale, GetEnemyMaterial(enemyConfig));
+            enemyGo.transform.rotation = Quaternion.Euler(0f, 45f, 0f);
+            var enemy = enemyGo.AddComponent<EnemyAI>();
+            enemy.Init(this, cell, enemyConfig);
+            return enemy;
+        }
+
+        private Material GetEnemyMaterial(SO_EnemyConfig enemyConfig)
+        {
+            if (enemyConfig == null) return _enemyMat;
+            if (_enemyMats.TryGetValue(enemyConfig, out Material mat) && mat != null) return mat;
+            mat = CreateMaterial(enemyConfig.color);
+            _enemyMats[enemyConfig] = mat;
+            return mat;
         }
 
         // ---------- 冰块机制（功能扩展：空格破冰 / 造冰墙） ----------

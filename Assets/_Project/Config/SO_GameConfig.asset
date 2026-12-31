@@ -15,6 +15,11 @@ MonoBehaviour:
   playerMoveSecondsPerCell: 0.12
   enemyStepInterval: 0.45
   enemyMoveDuration: 0.22
+  enemies:
+  - {fileID: 11400000, guid: 816e319e79f504f948c9a886e2a6c26e, type: 2}
+  - {fileID: 11400000, guid: 4e8e4818af28540d1b6936997fc7e037, type: 2}
+  - {fileID: 11400000, guid: bdcea1b21497af3bb3d919da7044b3cf, type: 2}
+  defaultEnemy: {fileID: 11400000, guid: 816e319e79f504f948c9a886e2a6c26e, type: 2}
   scorePerFruit: 100
   clearBonus: 200
   iceActionCooldown: 0.2

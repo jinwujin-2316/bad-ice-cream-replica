@@ -26,8 +26,63 @@ namespace BadIceCream
             }
 
             ValidateNumbers(config, errors);
+            ValidateEnemyTypes(config, errors);
             ValidateLevels(config, errors);
             return errors;
+        }
+
+        /// <summary>功能扩展 v4：敌人类型表与默认敌人、每个敌人类型的节奏/行为参数。</summary>
+        private static void ValidateEnemyTypes(SO_GameConfig c, List<string> errors)
+        {
+            if (c.defaultEnemy == null)
+                errors.Add("SO_GameConfig.defaultEnemy 未配置：地图字符 'E' 需要它作为默认敌人");
+
+            if (c.enemies == null || c.enemies.Length == 0)
+            {
+                errors.Add("SO_GameConfig.enemies 为空：至少要配置 1 个敌人类型");
+                return;
+            }
+
+            var seenIds = new HashSet<string>();
+            bool defaultInList = false;
+            for (int i = 0; i < c.enemies.Length; i++)
+            {
+                SO_EnemyConfig enemy = c.enemies[i];
+                if (enemy == null)
+                {
+                    errors.Add($"enemies[{i}] 是空引用（未指定敌人类型资产）");
+                    continue;
+                }
+
+                string id = string.IsNullOrWhiteSpace(enemy.enemyId) ? $"enemies[{i}]" : enemy.enemyId.Trim();
+                if (string.IsNullOrWhiteSpace(enemy.enemyId))
+                    errors.Add($"[enemies[{i}]] enemyId 为空");
+                else if (!seenIds.Add(id))
+                    errors.Add($"[{id}] enemyId 重复");
+
+                if (ReferenceEquals(enemy, c.defaultEnemy)) defaultInList = true;
+
+                if (enemy.stepInterval < 0f)
+                    errors.Add($"[{id}] stepInterval 不能为负（当前 {enemy.stepInterval}）");
+                if (enemy.moveDuration < 0f)
+                    errors.Add($"[{id}] moveDuration 不能为负（当前 {enemy.moveDuration}）");
+
+                // 敌人资产填 0 表示使用全局默认（SO_GameConfig.enemyStepInterval / enemyMoveDuration）
+                float step = enemy.stepInterval > 0f ? enemy.stepInterval : c.enemyStepInterval;
+                float move = enemy.moveDuration > 0f ? enemy.moveDuration : c.enemyMoveDuration;
+                if (step > 0f && move > step)
+                    errors.Add($"[{id}] moveDuration（{move}）不能大于 stepInterval（{step}），否则上一步没走完就重新计时");
+
+                if (enemy.aggroRange < 0)
+                    errors.Add($"[{id}] aggroRange 不能为负（当前 {enemy.aggroRange}）");
+                if (enemy.viewRange < 0)
+                    errors.Add($"[{id}] viewRange 不能为负（当前 {enemy.viewRange}）");
+                if (enemy.scale <= 0f)
+                    errors.Add($"[{id}] scale 必须大于 0（当前 {enemy.scale}）");
+            }
+
+            if (c.defaultEnemy != null && !defaultInList)
+                errors.Add("SO_GameConfig.defaultEnemy 必须是 enemies 列表里的某一个敌人类型");
         }
 
         private static void ValidateNumbers(SO_GameConfig c, List<string> errors)
@@ -150,6 +205,44 @@ namespace BadIceCream
                 errors.Add($"[{id}] 至少要有 1 个水果 F（当前 0 个）");
             if (enemyCount < 1)
                 errors.Add($"[{id}] 至少要有 1 个敌人 E（当前 0 个）");
+
+            ValidateEnemySpawns(level, id, grid, width, height, errors);
+        }
+
+        /// <summary>功能扩展 v4：关卡额外敌人摆放（enemySpawns）——类型非空、坐标在界内且是空地、不重复。</summary>
+        private static void ValidateEnemySpawns(SO_LevelConfig level, string id, string[] grid, int width, int height, List<string> errors)
+        {
+            if (level.enemySpawns == null) return;
+
+            var seen = new HashSet<(int x, int y)>();
+            for (int i = 0; i < level.enemySpawns.Length; i++)
+            {
+                EnemySpawn spawn = level.enemySpawns[i];
+                if (spawn == null)
+                {
+                    errors.Add($"[{id}] enemySpawns[{i}] 是空引用");
+                    continue;
+                }
+
+                if (spawn.enemy == null)
+                    errors.Add($"[{id}] enemySpawns[{i}] 未指定敌人类型（enemy = null）");
+
+                if (spawn.x < 0 || spawn.x >= width || spawn.y < 0 || spawn.y >= height)
+                {
+                    errors.Add($"[{id}] enemySpawns[{i}] 坐标（x={spawn.x}, y={spawn.y}）超出地图范围（宽 {width}，高 {height}）");
+                    continue;
+                }
+
+                if (spawn.y < grid.Length && !string.IsNullOrEmpty(grid[spawn.y]) && spawn.x < grid[spawn.y].Length)
+                {
+                    char ch = grid[spawn.y][spawn.x];
+                    if (ch != '.')
+                        errors.Add($"[{id}] enemySpawns[{i}] 第 {spawn.y + 1} 行第 {spawn.x + 1} 列（x={spawn.x}, y={spawn.y}）必须是空地 '.'（当前 '{ch}'）");
+                }
+
+                if (!seen.Add((spawn.x, spawn.y)))
+                    errors.Add($"[{id}] enemySpawns[{i}] 坐标（x={spawn.x}, y={spawn.y}）与其它 enemySpawns 重复");
+            }
         }
     }
 }

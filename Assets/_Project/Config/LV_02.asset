@@ -27,3 +27,7 @@ MonoBehaviour:
   - '#..F............#'
   - '#################'
   parSteps: 25
+  enemySpawns:
+  - enemy: {fileID: 11400000, guid: bdcea1b21497af3bb3d919da7044b3cf, type: 2}
+    x: 13
+    y: 2

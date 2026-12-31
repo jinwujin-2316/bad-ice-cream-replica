@@ -9,6 +9,7 @@ namespace BadIceCream.Tests
     {
         private SO_GameConfig _config;
         private SO_LevelConfig _level;
+        private SO_EnemyConfig _enemy;
 
         private static readonly string[] GoodGrid =
         {
@@ -29,6 +30,16 @@ namespace BadIceCream.Tests
             _config.scorePerFruit = 100;
             _config.clearBonus = 200;
 
+            _enemy = ScriptableObject.CreateInstance<SO_EnemyConfig>();
+            _enemy.enemyId = "EN_Test";
+            _enemy.behavior = EnemyBehavior.RangeChaser;
+            _enemy.stepInterval = 0.45f;
+            _enemy.moveDuration = 0.22f;
+            _enemy.aggroRange = 6;
+            _enemy.scale = 1f;
+            _config.enemies = new[] { _enemy };
+            _config.defaultEnemy = _enemy;
+
             _level = ScriptableObject.CreateInstance<SO_LevelConfig>();
             _level.levelId = "T1";
             _level.grid = (string[])GoodGrid.Clone();
@@ -39,6 +50,7 @@ namespace BadIceCream.Tests
         public void TearDown()
         {
             UnityEngine.Object.DestroyImmediate(_level);
+            UnityEngine.Object.DestroyImmediate(_enemy);
             UnityEngine.Object.DestroyImmediate(_config);
         }
 
@@ -156,6 +168,107 @@ namespace BadIceCream.Tests
             AssertHasError(LevelValidator.Validate(_config), "levelId 重复");
 
             UnityEngine.Object.DestroyImmediate(second);
+        }
+
+        [Test]
+        public void MissingDefaultEnemy_Reports()
+        {
+            _config.defaultEnemy = null;
+            AssertHasError(LevelValidator.Validate(_config), "defaultEnemy 未配置");
+        }
+
+        [Test]
+        public void DefaultEnemyMustBeInEnemyList_Reports()
+        {
+            var other = ScriptableObject.CreateInstance<SO_EnemyConfig>();
+            other.enemyId = "EN_Other";
+            other.stepInterval = 0.5f;
+            other.moveDuration = 0.2f;
+            _config.defaultEnemy = other;
+
+            AssertHasError(LevelValidator.Validate(_config), "defaultEnemy 必须是 enemies 列表里的某一个敌人类型");
+            UnityEngine.Object.DestroyImmediate(other);
+        }
+
+        [Test]
+        public void EmptyEnemyList_Reports()
+        {
+            _config.enemies = new SO_EnemyConfig[0];
+            AssertHasError(LevelValidator.Validate(_config), "enemies 为空");
+        }
+
+        [Test]
+        public void DuplicateEnemyId_Reports()
+        {
+            var second = ScriptableObject.CreateInstance<SO_EnemyConfig>();
+            second.enemyId = "EN_Test";
+            second.stepInterval = 0.45f;
+            second.moveDuration = 0.22f;
+            _config.enemies = new[] { _enemy, second };
+
+            AssertHasError(LevelValidator.Validate(_config), "enemyId 重复");
+            UnityEngine.Object.DestroyImmediate(second);
+        }
+
+        [Test]
+        public void EnemyMoveDurationGreaterThanInterval_Reports()
+        {
+            _enemy.stepInterval = 0.2f;
+            _enemy.moveDuration = 0.3f;
+            AssertHasError(LevelValidator.Validate(_config), "moveDuration（0.3）不能大于 stepInterval（0.2）");
+        }
+
+        [Test]
+        public void EnemyConfig_NegativeRangesOrScale_Reports()
+        {
+            _enemy.aggroRange = -1;
+            _enemy.viewRange = -2;
+            _enemy.scale = 0f;
+            var errors = LevelValidator.Validate(_config);
+            AssertHasError(errors, "aggroRange 不能为负");
+            AssertHasError(errors, "viewRange 不能为负");
+            AssertHasError(errors, "scale 必须大于 0");
+        }
+
+        [Test]
+        public void EnemySpawn_OnEmptyCell_Passes()
+        {
+            _level.enemySpawns = new[] { new EnemySpawn { enemy = _enemy, x = 3, y = 1 } };
+            Assert.IsEmpty(LevelValidator.Validate(_config));
+        }
+
+        [Test]
+        public void EnemySpawn_OnNonEmptyCell_Reports()
+        {
+            _level.enemySpawns = new[] { new EnemySpawn { enemy = _enemy, x = 1, y = 1 } }; // 'P' 格
+            AssertHasError(LevelValidator.Validate(_config), "必须是空地 '.'");
+        }
+
+        [Test]
+        public void EnemySpawn_OutOfBounds_Reports()
+        {
+            _level.enemySpawns = new[] { new EnemySpawn { enemy = _enemy, x = 99, y = 0 } };
+            AssertHasError(LevelValidator.Validate(_config), "超出地图范围");
+        }
+
+        [Test]
+        public void EnemySpawn_NullEnemyOrNullEntry_Reports()
+        {
+            _level.enemySpawns = new EnemySpawn[] { null, new EnemySpawn { enemy = null, x = 3, y = 1 } };
+            var errors = LevelValidator.Validate(_config);
+            AssertHasError(errors, "enemySpawns[0] 是空引用");
+            AssertHasError(errors, "enemySpawns[1] 未指定敌人类型");
+        }
+
+        [Test]
+        public void EnemySpawn_DuplicateCell_Reports()
+        {
+            _level.enemySpawns = new[]
+            {
+                new EnemySpawn { enemy = _enemy, x = 3, y = 1 },
+                new EnemySpawn { enemy = _enemy, x = 3, y = 1 },
+            };
+            AssertHasError(LevelValidator.Validate(_config), "与其它 enemySpawns 重复");
         }
     }
 }

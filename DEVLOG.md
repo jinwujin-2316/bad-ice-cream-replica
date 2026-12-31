@@ -882,3 +882,47 @@
   3. 空格破冰：造一整排冰墙 → 朝它按空格 → **整排一次消失**（Console `[Ice] 破坏冰墙 N 格`）；若中间有缺口只破到缺口前
   4. 把敌人完全堵死（四面冰）→ 敌人停在原地等待不报错；破开一面后又恢复
   5. 原流程回归：选关/过关/暂停/重来/被抓/下一关正常，Console 无红色报错
+
+---
+
+## 2026-12-31 · [功能扩展 v4 待运行验证] 多敌人类型：配置外置 + Brain 多态（范围追击 / 纯巡逻 / 巡逻哨兵）
+
+**需求**：三个敌人——范围追击、巡逻、巡逻时面前看见玩家会冲向玩家；并回答「是不是该提取敌人配置了、多种机制怎么弄」。
+
+**提交**：`feat: 功能扩展 v4——SO_EnemyConfig + IEnemyBrain 多态（范围追击/纯巡逻/哨兵）`
+
+### 一、按上一轮讲解的方案落地（先抽象再扩展，一次只加一个抽象）
+1. **数据外置 `SO_EnemyConfig`（新）**：`enemyId`、`displayName`、`behavior`（`RangeChaser / Patroller / Sentry`）、`stepInterval` / `moveDuration`（填 0 回退 `SO_GameConfig` 全局默认）、`aggroRange`（范围追击）、`viewRange`（哨兵）、`color` / `scale`（占位外观）
+   - 资产：`EN_Chaser`（紫·0.45/0.22·aggroRange 6）、`EN_Patroller`（橙·0.60/0.25·0.95 倍）、`EN_Sentry`（红·0.50/0.20·viewRange 7·1.08 倍）
+   - `SO_GameConfig` 加 `enemies`（类型表）+ `defaultEnemy`（`'E'` 用，当前 `EN_Chaser`）；原全局 `enemyStepInterval/enemyMoveDuration` 保留为兜底默认
+2. **摆放外置**：`SO_LevelConfig` 加 `enemySpawns`（`EnemySpawn { enemy, x, y }`）；`'E'` 仍生成默认敌人，`enemySpawns` 在空地额外摆任意类型（同关可混放）。当前摆放：LV_01 巡逻者 (4,8)；LV_02 哨兵 (13,2)；LV_03 巡逻者 (16,2) + 哨兵 (16,6)；LV_04 哨兵 (2,8)
+3. **决策层 `Core/AI/`（新，纯 C# 可单测）**：
+   - `EnemyBrain.cs`：`EnemyBrainContext`（网格/自己格/玩家格/配置）、`IEnemyBrain { Decide(ctx); StateLabel; Reset(); }`、`EnemyBrainFactory`
+   - `ChaserBrain`（范围追击，原 EnemyAI 的 BFS 追击 + 封路巡逻逻辑迁移）：曼哈顿距离 ≤ aggroRange（0 = 不限）→ BFS 追；范围外或 BFS 无解 → `PatrolRules` 巡逻
+   - `PatrollerBrain`（纯巡逻）：只走 `PatrolRules`，不追人（玩家撞上巡逻线会被抓）
+   - `SentryBrain`（哨兵）：先确保巡逻朝向（左右优先→上下），检查「面前」= 玩家在同轴同向、距离 ≤ viewRange（0 = 不限）、中间无墙/无冰（水果/敌人不挡视线）→ 锁定冲锋（BFS 追）；锁定后持续追，直到 BFS 无解（被冰墙堵死/追不到）才回到巡逻
+4. **`EnemyAI` 变纯外壳**：只做计时、补间、到达通知抓人；每步 `_brain.Decide(ctx)`；节奏取「敌人资产优先、0 回退全局」；状态变化时打 `[Enemy] {类型名}：{StateLabel}`（如「范围追击者：追击中」「哨兵：看见玩家 · 冲锋追击」）
+5. **`LevelController`**：按 `'E'`→`defaultEnemy`、`enemySpawns`→指定配置生成敌人；占位方块按配置的 `color`（按类型缓存材质）与 `scale` 生成
+6. **`LevelValidator` 扩展**：`defaultEnemy` 非空且在类型表内；`enemies` 非空/非空项/`enemyId` 不重复；`stepInterval/moveDuration ≥ 0` 且 `move ≤ step`（按生效值）；`aggroRange/viewRange ≥ 0`；`scale > 0`；`enemySpawns` 非空项、指定类型、坐标界内、落点必须是 `.`、不重复
+
+### 二、关键决定与取舍
+- **参数进配置、逻辑进多态**：`aggroRange/viewRange` 是参数放 `SO_EnemyConfig`；「追不追人、看不看前方」是行为差异放 Brain 类——不在配置里堆 bool 开关
+- **`aggroRange` 用曼哈顿距离、`viewRange` 用直线 + 挡视线**：简单、确定、可单测；文档写清口径（不是扇形/拐角视野）
+- **哨兵「看见即锁定」**：锁定后即使玩家离开正面也继续 BFS 追，直到路被彻底堵死才回巡逻——避免「走一步又丢目标」的抖动；代价是比原版更执着，已在 README 已知问题写清
+- **`ChaserBrain` 兼做原逻辑迁移**：原 EnemyAI 行为（BFS 追击、封路转巡逻）不变，只多了「范围外也巡逻」这一层；第一关默认敌人设为范围追击者（aggroRange 6），大地图上远处敌人不会立刻追
+- **每个敌人独立 Brain 实例**：巡逻状态/哨兵锁定状态互不串；场景重载自动重建
+- **调试可读性**：`StateLabel` + 工厂 + `[Enemy]` 状态变化日志，Console 能直接看出「谁是什么类型、当前在追/在巡/在冲锋」
+
+### 三、验证
+- [x] Roslyn 编译 exit 0（顺手把辅助脚本改成递归扫描 `Scripts/**/*.cs`，之前漏了 `Core/AI/` 子目录）
+- [x] 新增 `EnemyBrainTests` 11 例：范围追击（范围内追 / 范围外巡逻往返 / aggroRange=0 不限 / 封路转巡逻）、纯巡逻不追人、哨兵（正前方冲锋并锁定 / 背后不冲 / 超距不冲 / 冰挡视线不冲 / 追不到回巡逻待机）、工厂映射与空配置降级
+- [x] `LevelValidatorTests` +11 例（26）：缺默认敌人、默认敌人不在表、空类型表、enemyId 重复、敌人 move>step、负范围/缩放、enemySpawns 空地通过/非空落点/越界/空项/重复
+- [x] 新增 PlayMode `EnemyAiTypesTests` 2 例：第 1 关 `'E'` 生成 ChaserBrain + `enemySpawns` 生成 PatrollerBrain（数量/坐标/配置一致）；预置解锁存档进第 2 关含 SentryBrain
+- [x] 批处理实测：**EditMode 141/141、PlayMode 17/17（合计 158）全部通过**；原有 BootFlow / SolverReplay / IceMechanic 回归全过
+- [ ] **待用户手动验收**：
+  1. 第 1 关：紫色敌人是范围追击者（远远时不来，走近 aggroRange 约 6 格开始追；被冰墙封路或距离拉远改左右/上下巡逻）；橙色小方块是巡逻者（只在原地左右/上下溜达，不追你；你站到它路线上会被撞到抓）
+  2. 第 2 关：红色稍大的哨兵（13,2）在巡逻；当你站到它当前朝向的直线上（左右或上下同一条线、中间无墙/冰、距离 ≤ 7 格）时下一步开始「看见玩家 · 冲锋追击」；绕到它背后/用冰挡住视线则继续巡逻
+  3. 哨兵追你时用冰墙把路堵死 → 它回到巡逻；你破冰开路、在范围追击者 6 格内 → 它重新追击
+  4. 第 3、4 关混放（LV_03 巡逻者+哨兵；LV_04 哨兵）；Console 出现 `[Enemy] 范围追击者：追击中` 等状态切换日志
+  5. 改 `SO_EnemyConfig`（如 `EN_Sentry.viewRange` 改 3 或 `aggroRange` 改 20）→ 再 Play 行为随之变化（配置驱动生效）；故意把 `defaultEnemy` 置空或 `enemySpawns` 放到水果格 → 出现「配置校验失败」面板
+  6. 原流程回归：选关/过关/暂停/重来/被抓/下一关/空格冰技能正常，Console 无红色报错
