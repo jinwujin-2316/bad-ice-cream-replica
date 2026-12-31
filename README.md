@@ -3,7 +3,7 @@
 > 学习用复刻项目：用 Unity 6 + URP 2D 重做 Nitrome 经典小游戏《Bad Ice-Cream》的核心玩法（网格冰面 / 破冰 / 收集水果 / 躲避敌人）。
 > 不含任何原版美术与音频资源，画面全部使用占位图形，仅用于个人学习与作品集展示。
 
-**当前状态**：`L2.2 已达标`（含 53 秒实机演示视频）→ `L2.3 进行中`（数值已集中到 `GameConfig`、README 已补齐；**只剩打包验证 + GitHub 推送**） → **目标**：`L3.3 稳线` + `L4.3 亮点（关卡可解性验证闭环）`
+**当前状态**：`L2.2 已达标`（含 53 秒实机演示视频）→ `L2.3 进行中`（数值集中 ✓、Windows 打包已验证 ✓、README ✓；**只剩 GitHub 推送**） → **目标**：`L3.3 稳线` + `L4.3 亮点（关卡可解性验证闭环）`
 
 | 项 | 内容 |
 | --- | --- |
@@ -57,7 +57,7 @@
 | L1.3 闭环成立 | 开始→胜负→结算→重开，连玩 3 次不崩 | [x] 达标 | 用户实测连续 3 局（过关、过关、被抓失败），Console 10 条 Log、0 error / 0 warning |
 | L2.1 界面成体系 | 主菜单/战斗界面/结算界面分离，命名有规范 | [x] 达标 | 用户实测四界面与按钮正常；四个独立视图 + `UiKit` 统一配色字号 + `UI_` 命名 |
 | L2.2 流程稳定 | 开始/暂停/结束/重开不丢状态，边界不崩，有 60 秒演示视频 | [x] 达标 | 53 秒无剪辑演示视频 `docs/media/demo-60s.mp4`（完整流程）；快速连点重开正常；已修复相向换格穿透 bug |
-| L2.3 投得出简历 | 数值集中管理、可打包、README 完整、GitHub 提交记录 | [ ] 进行中 | 数值集中在 `Core/GameConfig.cs`；README 操作/依赖/已知问题已写；**待打包验证 + GitHub 推送** |
+| L2.3 投得出简历 | 数值集中管理、可打包、README 完整、GitHub 提交记录 | [ ] 进行中 | 数值集中在 `Core/GameConfig.cs` ✓；Windows 包已构建并冒烟通过 ✓（`Build/Windows/`，不入库）；README 操作/依赖/已知问题 ✓；**只剩 GitHub 推送** |
 | L3.1 数据外置 | ScriptableObject 配置驱动 + 缺表/字段校验报错 | [ ] | — |
 | L3.2 架构解耦 | 状态机管理流程 + 事件总线解耦 UI 与逻辑 | [ ] | — |
 | L3.3 工程规范达标 | 3 类测试全过 + 存档 + 架构图 + 按功能提交 | [ ] | — |
@@ -98,7 +98,20 @@
 
 ### 打包
 
-`File > Build Profiles` → 场景列表确认只有 `Assets/_Project/Scenes/Boot.unity` → Windows x64 → Build。产物默认在 `Build/`（`.gitignore` 已忽略，**不要提交 exe**）。首次打包验证待做。
+**编辑器内**：`File > Build Profiles` → 确认场景列表只有 `Assets/_Project/Scenes/Boot.unity` → Windows x64 → Build。
+
+**命令行（已实测，2026-12-31）**：
+
+```bash
+"<Unity 安装目录>/Editor/Unity.exe" -batchmode -nographics -quit \
+  -projectPath "<项目目录>" \
+  -buildWindows64Player "<项目目录>/Build/Windows/BadIceCreamReplica.exe" \
+  -logFile "<项目目录>/Logs/batch_build.log"
+```
+
+- 实测结果：exit 0，产物 `Build/Windows/BadIceCreamReplica.exe`（约 94 MB，含 `UnityPlayer.dll` 与 `BadIceCreamReplica_Data/`）
+- 冒烟：直接运行 exe（1280×720 窗口）8 秒，进程存活，Player.log 31 行、**0 异常 / 0 着色器报错**
+- `Build/` 已在 `.gitignore` 中忽略，**不要把 exe 提交进仓库**；可把 `Build/Windows` 整个文件夹打成 zip 发给别人跑
 
 ---
 

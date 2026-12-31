@@ -347,3 +347,32 @@
 ### 下一步（L2.3 只剩两项）
 1. **打包验证**：关闭 Unity 后我用 `-buildWindows64Player` 批处理打包并记录产物大小/启动结果；或用户在 `File > Build Profiles` 手动 Build
 2. **GitHub 推送**：建空仓库后 `git push -u origin main`（目前 9 个提交都在本地）
+
+---
+
+## 2026-12-31 · [L2.3 进行中] Windows 打包成功（批处理构建 + 8 秒运行时冒烟）
+
+**目标**：验证 L2.3「能打包、别人能跑起来」这条硬指标。
+
+**提交**：`docs: 记录 Windows 打包验证结果（批处理构建 + 冒烟）`
+
+### 做了什么
+- 用户实测「相向换格」已修复（不再穿透），L2.2 收口
+- Unity 关闭后执行批处理构建（`-buildWindows64Player`，构建日志 `Logs/batch_build.log`）：
+  - **exit 0**；产物 `Build/Windows/BadIceCreamReplica.exe`（672 KB）+ `UnityPlayer.dll`（32 MB）+ `BadIceCreamReplica_Data/` + `MonoBleedingEdge/`，合计约 **94 MB**
+  - 场景列表只有 `Boot.unity`（Build Settings），`SampleScene` 未混入
+- 运行时冒烟：启动 exe（1280×720 窗口模式）8 秒后关闭，Player.log 31 行：D3D11 初始化正常（RTX 4060）、Input System 已初始化、**0 异常 / 0 着色器报错**
+
+### 踩坑与收获
+- `Start-Process -ArgumentList '-logFile','带 空格 的路径'` 不会自动给路径加引号，结果日志被写到 `E:/work/unity/project/Bad`（被空格截断）——改成自己拼带引号的参数字符串后正常，已删掉 stray 文件
+- `git ls-remote origin` 返回 `Empty reply from server`：GitHub 远程仓库还没建（或网络问题），推送待用户建好空仓库
+
+### 验证
+- [x] 构建 exit 0、产物齐全
+- [x] 冒烟 8 秒存活 + 日志无 error
+- [ ] **待用户**：双击 `Build/Windows/BadIceCreamReplica.exe` 亲手玩一下（确认打包版没有编辑器里没有的问题，如中文字体、分辨率）
+- [ ] GitHub 推送（L2.3 最后一项）
+
+### 下一步（L2.3 → L3.1）
+- 用户建 GitHub 空仓库 → `git push -u origin main` → L2.3 达标
+- 进 **L3.1 数据外置**：`SO_GameConfig` / `SO_LevelConfig` 资产 + `LevelValidator`（非法关卡给出明确报错），把地图与数值从代码里挪出去
