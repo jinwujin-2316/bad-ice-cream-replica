@@ -1,0 +1,209 @@
+using System.Collections.Generic;
+using System.Diagnostics;
+using UnityEngine;
+
+namespace BadIceCream
+{
+    /// <summary>一次关卡求解的结果（L4.1 输出指标）。</summary>
+    public sealed class SolveResult
+    {
+        public bool Solved;                 // 是否找到解
+        public int Moves = -1;              // 最少移动步数（1 步 = 走一格）；未解出为 -1
+        public int StatesExplored;          // BFS 展开的状态数（(玩家位置, 剩余水果集合) 去重后）
+        public long ElapsedMs;              // 求解耗时（毫秒）
+        public string MoveSequence = "";    // 最优路线，如 "DDLLUU"（U 上 / D 下 / L 左 / R 右）
+        public string Note = "";            // 未解出原因：不可解 / 超过状态上限
+        public List<Vector2Int> Path = new List<Vector2Int>();  // 起点→终点的格子序列（长度 = Moves + 1）
+    }
+
+    /// <summary>
+    /// L4.1 关卡可解性求解器（最小闭环）：给定一张字符地图，算出「在无敌人、冰砖不可通行」规则下
+    /// 吃完所有水果所需的最少移动步数，并给出最优路线、搜索状态数与耗时。
+    ///
+    /// 模型与口径（写报告时要讲清楚）：
+    ///   · 状态 = (玩家所在格, 剩余水果集合 bitmask)；水果走过即吃掉，所以「经过水果」自动计入收集
+    ///   · 可通行格 = 地图内且不是 '#'、不是 'B'（当前版本冰砖与墙一样不可破坏；破冰机制实现后把「已破冰集合」并入状态即可扩展）
+    ///   · 不建模敌人：本结果是**理论下界**——实际游玩时为了躲敌人只会走 ≥ 最少步数
+    ///   · 上限：展开状态数超过 maxStates 就停，如实报「未能在上限内求解」，不假装有结论
+    ///   · 确定性：邻居按 上→下→左→右 固定顺序入队，同样的地图永远得到同样的步数和路线
+    /// </summary>
+    public static class LevelSolver
+    {
+        public const int DefaultMaxStates = 2_000_000;
+
+        private const int CellBits = 20;
+        private const long CellMask = (1L << CellBits) - 1;
+        private const int MaxFruits = 30;
+
+        private static readonly Vector2Int[] Dirs =
+        {
+            new Vector2Int(0, -1), // U 上（row 减小）
+            new Vector2Int(0, 1),  // D 下
+            new Vector2Int(-1, 0), // L 左
+            new Vector2Int(1, 0),  // R 右
+        };
+        private static readonly char[] DirChars = { 'U', 'D', 'L', 'R' };
+
+        public static SolveResult Solve(SO_LevelConfig level, int maxStates = DefaultMaxStates)
+        {
+            if (level == null) return new SolveResult { Note = "关卡资产为空" };
+            return Solve(level.grid, maxStates);
+        }
+
+        public static SolveResult Solve(string[] grid, int maxStates = DefaultMaxStates)
+        {
+            var watch = Stopwatch.StartNew();
+            var result = new SolveResult();
+
+            if (grid == null || grid.Length == 0)
+            {
+                result.Note = "地图为空";
+                return Finish(result, watch);
+            }
+
+            int height = grid.Length;
+            int width = grid[0].Length;
+            int fruitCount = 0;
+            bool hasPlayer = false;
+            int playerCell = -1;
+
+            // 每个格子若含水果，记录它的 bit 下标；否则 -1
+            var fruitBit = new int[width * height];
+            for (int i = 0; i < fruitBit.Length; i++) fruitBit[i] = -1;
+
+            for (int row = 0; row < height; row++)
+            {
+                string line = grid[row];
+                if (string.IsNullOrEmpty(line) || line.Length != width)
+                {
+                    result.Note = $"第 {row + 1} 行长度与第 1 行不一致";
+                    return Finish(result, watch);
+                }
+
+                for (int col = 0; col < width; col++)
+                {
+                    char ch = line[col];
+                    int cell = row * width + col;
+                    if (ch == 'P')
+                    {
+                        hasPlayer = true;
+                        playerCell = cell;
+                    }
+                    else if (ch == 'F')
+                    {
+                        if (fruitCount >= MaxFruits)
+                        {
+                            result.Note = $"水果数量超过 {MaxFruits}，超出该求解器模型上限";
+                            return Finish(result, watch);
+                        }
+                        fruitBit[cell] = fruitCount++;
+                    }
+                }
+            }
+
+            if (!hasPlayer) { result.Note = "地图里没有玩家出生点 P"; return Finish(result, watch); }
+            if (fruitCount == 0) { result.Note = "地图里没有水果 F"; return Finish(result, watch); }
+
+            int fullMask = (1 << fruitCount) - 1;
+            long start = Pack(playerCell, fullMask);
+
+            var parents = new Dictionary<long, long> { { start, -1 } };
+            var parentMove = new Dictionary<long, char>();
+            var queue = new Queue<long>();
+            queue.Enqueue(start);
+
+            long goal = -1;
+            int explored = 0;
+
+            while (queue.Count > 0)
+            {
+                long state = queue.Dequeue();
+                explored++;
+                if (explored > maxStates)
+                {
+                    result.StatesExplored = explored - 1;
+                    result.Note = $"状态数超过上限 {maxStates}，未能在上限内求解（已展开 {explored - 1} 个状态）";
+                    return Finish(result, watch);
+                }
+
+                int cell = (int)(state & CellMask);
+                int mask = (int)(state >> CellBits);
+                if (mask == 0)
+                {
+                    goal = state;
+                    break;
+                }
+
+                int col0 = cell % width;
+                int row0 = cell / width;
+
+                for (int d = 0; d < Dirs.Length; d++)
+                {
+                    int nc = col0 + Dirs[d].x;
+                    int nr = row0 + Dirs[d].y;
+                    if (nc < 0 || nr < 0 || nc >= width || nr >= height) continue;
+
+                    char ch = grid[nr][nc];
+                    if (ch == '#' || ch == 'B') continue;     // 墙 / 冰砖当前都不可通行
+
+                    int nCell = nr * width + nc;
+                    int nMask = mask;
+                    int bit = fruitBit[nCell];
+                    if (bit >= 0) nMask &= ~(1 << bit);
+
+                    long next = Pack(nCell, nMask);
+                    if (parents.ContainsKey(next)) continue;
+
+                    parents[next] = state;
+                    parentMove[next] = DirChars[d];
+                    queue.Enqueue(next);
+                }
+            }
+
+            result.StatesExplored = explored;
+
+            if (goal < 0)
+            {
+                result.Note = "不可解：存在无法到达的水果（无敌人模型下）";
+                return Finish(result, watch);
+            }
+
+            // 回溯出最优路线
+            var moves = new List<char>();
+            long cur = goal;
+            while (parents[cur] != -1)
+            {
+                moves.Add(parentMove[cur]);
+                cur = parents[cur];
+            }
+            moves.Reverse();
+
+            result.Solved = true;
+            result.Moves = moves.Count;
+            result.MoveSequence = new string(moves.ToArray());
+            result.Path = new List<Vector2Int>(moves.Count + 1);
+
+            int pCell = playerCell;
+            result.Path.Add(new Vector2Int(pCell % width, pCell / width));
+            for (int i = 0; i < moves.Count; i++)
+            {
+                int d = System.Array.IndexOf(DirChars, moves[i]);
+                int col = pCell % width + Dirs[d].x;
+                int row = pCell / width + Dirs[d].y;
+                pCell = row * width + col;
+                result.Path.Add(new Vector2Int(col, row));
+            }
+
+            return Finish(result, watch);
+        }
+
+        private static long Pack(int cell, int mask) => ((long)mask << CellBits) | (uint)cell;
+
+        private static SolveResult Finish(SolveResult result, Stopwatch watch)
+        {
+            watch.Stop();
+            result.ElapsedMs = watch.ElapsedMilliseconds;
+            return result;
+        }
+    }
+}

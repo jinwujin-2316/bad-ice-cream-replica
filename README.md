@@ -3,7 +3,7 @@
 > 学习用复刻项目：用 Unity 6 + URP 2D 重做 Nitrome 经典小游戏《Bad Ice-Cream》的核心玩法（网格冰面 / 破冰 / 收集水果 / 躲避敌人）。
 > 不含任何原版美术与音频资源，画面全部使用占位图形，仅用于个人学习与作品集展示。
 
-**当前状态**：`L3.2 已达标` → `L3.3 待运行确认`（asmdef + 67 个测试全过 + 存档/最高分已交付；待你确认重启后最高分不丢）
+**当前状态**：`L3.3 已达标（稳 L3）` → `L4.1 待运行验证`（关卡可解性 BFS 求解器已交付：`LV_01` 可解 · 最少 26 步 · 321 状态；**74 个测试全绿**）
 **仓库地址**：<https://github.com/jinwujin-2316/bad-ice-cream-replica>
 
 | 项 | 内容 |
@@ -62,7 +62,8 @@
 | L2.3 投得出简历 | 数值集中管理、可打包、README 完整、GitHub 提交记录 | [x] 达标 | Windows 包批处理构建 + 8 秒冒烟 ✓；README 操作/依赖/已知问题完整；GitHub 仓库公开并推送全部提交（数值集中一项后来演进为 `SO_GameConfig`） |
 | L3.1 数据外置 | ScriptableObject 配置驱动 + 缺表/字段校验报错 | [x] 达标 | 用户实测：`scorePerFruit=250` 改表生效；`LV_01` 删 1 字符 →「配置校验失败」面板列出 `[LV_01] 第 2 行长度 12 ≠ 第 1 行宽度 13` 等；`enemyMoveDuration=0.6` → 报不能大于 stepInterval；Console 打 `[Config]` Error |
 | L3.2 架构解耦 | 状态机管理流程 + 事件总线解耦 UI 与逻辑 | [x] 达标 | 用户回归全流程无误；`Core/GameStateMachine`（白名单迁移）、`Core/GameEventBus`（强类型事件 + 流水 + F1 查看）、`Core/GameEvents`；`UIRoot` 只订阅/发请求；`LevelController` 不引用界面 |
-| L3.3 工程规范达标 | 3 类测试全过 + 存档 + 架构图 + 按功能提交 | [ ] 待运行确认 | asmdef 三件套；**67 个测试全过（EditMode 62 / PlayMode 5，批处理实测）**；`SaveService` + `save.json`（最高分/通关次数）+ 主菜单/结算显示最高分；架构图与配置说明已在 README；待用户在编辑器里确认「最高分退出重进不丢」 |
+| L3.3 工程规范达标 | 3 类测试全过 + 存档 + 架构图 + 按功能提交 | [x] 达标 | 用户 Test Runner 全部通过并确认「最高分退出重进不丢」；asmdef 三件套；存档 + 最高分/新纪录；README 含架构图/配置/运行步骤；按功能多次提交 |
+| L4.1 亮点立项 | 选定“关卡可解性验证”并做出最小闭环 | [ ] 待运行验证 | `Core/LevelSolver`（BFS，状态 = 位置 + 已吃水果 bitmask）：输岀 最少步数 / 搜索状态数 / 耗时 / 最优路线 / 不可解或超限说明；Editor 菜单 `Tools > Bad Ice-Cream > 关卡可解性校验`；批处理实测 `LV_01`：**可解 · 26 步 · 321 状态 · 2 ms**；`LevelSolverTests` 7 例，全套 74 测试全绿 |
 | L4.1 亮点立项 | 选定“关卡可解性验证”并做出最小闭环 | [ ] | — |
 | L4.2 验证闭环 | 假设→实现→模拟→结论，有图表与报告 | [ ] | — |
 | L4.3 深挖撑得住 | 3 层追问不卡壳 + 一页技术复盘 + 第二佐证 | [ ] | — |
@@ -83,6 +84,8 @@
 | 2026-12-31 | L3.2 待验证 | 状态机 + 事件总线重构完成；csc 编译 0 error 0 warning | 运行回归全流程 + F1 事件流水 |
 | 2026-12-31 | **L3.2 达标** | 用户回归测试全部无误（四界面/暂停/重来/坏配置面板/连点均正常） | 进入 L3.3：asmdef + 测试 + 存档 |
 | 2026-12-31 | L3.3 待运行确认 | 67 测试全过（EditMode 62 / PlayMode 5，批处理）；存档读写 + 最高分展示 + 新纪录；csc 0 error | 用户确认：最高分退出重进不丢、新纪录高亮、Test Runner 可跑 |
+| 2026-12-31 | **L3.3 达标 · 稳 L3** | 用户 Test Runner 全部通过 + 存档持久化确认；L3 三项（数据外置 / 架构解耦 / 工程规范）收口 | 进入 L4.1：关卡可解性求解器 |
+| 2026-12-31 | L4.1 待验证 | 求解器最小闭环 + Editor 入口；`LV_01` 26 步 / 321 状态 / 2ms；求解器测试 7 例，全套 74 测试批处理全绿 | 用户点一次菜单确认识别结果 |
 
 ---
 
@@ -102,7 +105,7 @@
 
 ### 测试
 
-`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（现有 67 个用例全部通过，详见第 7 节；命令行跑法也在第 7 节）
+`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（现有 74 个用例全部通过，详见第 7 节；命令行跑法也在第 7 节）
 
 ### 打包
 
@@ -153,10 +156,11 @@ DEVLOG.md                   # 开发日志（按迭代追加）
 **当前实际情况**（2026-12-31）：
 - `Assets/_Project/Scenes/Boot.unity`（Build Settings 唯一场景）：`Main Camera`（正交，Euler X=60°，Size 5，实色背景）、`Ground`（Plane 19×13.5 单位，`M_Ground` 材质）、`Directional Light`、`Global Volume`、`Game`（挂 `LevelController`，运行时生成棋盘与实体）
 - `Assets/_Project/Scripts/Gameplay/`：`LevelGrid`（纯 C# 地图解析/坐标换算/可通行判断）、`LevelController`（校验配置 → 按 `SO_LevelConfig.grid` 用占位方块生成地板/冰墙/冰块 → 生成并管理实体 → 流程交由 `GameStateMachine`，对外只发事件、只订阅请求，不引用界面）、`PlayerController`（WASD/方向键网格移动）、`Fruit`（占位球体 + 悬浮动画）、`EnemyAI`（按间隔用 BFS 最短路朝玩家走一格）
-- `Assets/_Project/Scripts/Core/`：`GameEvents`（强类型事件结构 + `GameState` / `GameRequestType`）、`GameEventBus`（订阅/发布 + 最近 50 条事件流水，`DumpRecentTrace`）、`GameStateMachine`（状态白名单迁移）、`ScoreRules`（得分纯函数，便于单测）
+- `Assets/_Project/Scripts/Core/`：`GameEvents`（强类型事件结构 + `GameState` / `GameRequestType`）、`GameEventBus`（订阅/发布 + 最近 50 条事件流水，`DumpRecentTrace`）、`GameStateMachine`（状态白名单迁移）、`ScoreRules`（得分纯函数，便于单测）、`LevelSolver`（L4 关卡可解性 BFS 求解器：最少步数 / 状态数 / 耗时 / 路线）
+- `Assets/_Project/Editor/`：`LevelSolverMenu`（`Tools > Bad Ice-Cream > 关卡可解性校验`，批处理方法 `BadIceCream.EditorTools.LevelSolverMenu.RunAllLevels`）
 - `Assets/_Project/Scripts/Save/`：`SaveData`（version / bestScore / clearCount）、`SaveService`（`persistentDataPath/save.json` 读写；缺失/损坏/旧版本回退默认值并打 Warning；`OverridePath` 供测试）
 - 程序集：`Scripts/Game.Runtime.asmdef`、`Tests/EditMode/Game.Tests.EditMode.asmdef`、`Tests/PlayMode/Game.Tests.PlayMode.asmdef`
-- `Assets/_Project/Tests/`：`EditMode/` 6 个测试类 62 例（数值 / 校验 / 状态机 / 事件总线 / 网格 / 存档），`PlayMode/BootFlowTests.cs` 5 例（主菜单→开始→暂停/继续→过关写档→重来重置→被抓→返回主菜单）
+- `Assets/_Project/Tests/`：`EditMode/` 7 个测试类 69 例（数值 / 校验 / 状态机 / 事件总线 / 网格 / 存档 / 关卡求解），`PlayMode/BootFlowTests.cs` 5 例（主菜单→开始→暂停/继续→过关写档→重来重置→被抓→返回主菜单）
 - `Assets/_Project/Scripts/UI/`：`UiKit`（统一配色/字号/锚点 + 文本、按钮、卡片工厂）、`UIRoot`（建 Canvas/EventSystem、持有四个视图、**订阅事件切界面、把按钮点击翻成 `GameRequestEvent`**，不认识 `LevelController`）、`MainMenuView`（开始游戏/退出/历史最高分）、`HudView`（顶部条：剩余水果 / 得分 / 暂停按钮）、`PauseView`（继续/重新开始/返回主菜单）、`ResultView`（过关/被抓结算 + 最高分/新纪录 + 重来）、`ErrorView`（配置校验失败面板）
 - `Assets/_Project/Scripts/Config/`：`SO_GameConfig`（全局数值 + 关卡表）、`SO_LevelConfig`（单关字符地图）、`LevelValidator`（L3.1 校验：坏配置给出关卡 ID + 行列 + 原因的报错）
 - `Assets/_Project/Config/`：`SO_GameConfig.asset`、`LV_01.asset`（配置资产，改数值/关卡只改这里）
@@ -284,7 +288,7 @@ flowchart LR
 - 编辑器：`Window > General > Test Runner` → EditMode / PlayMode → `Run All`
 - 命令行：`Unity.exe -batchmode -runTests -testPlatform EditMode -projectPath <项目目录> -testResults Logs/editmode-results.xml`（PlayMode 把 `EditMode` 换成 `PlayMode`，建议去掉 `-nographics`）
 
-**当前 67 个用例全部通过**（2026-12-31 批处理实测：EditMode 62/62，PlayMode 5/5）
+**当前 74 个用例全部通过**（2026-12-31 批处理实测：EditMode 69/69，PlayMode 5/5）
 
 | 测试类 | 类型 | 覆盖内容 | 用例数 |
 | --- | --- | --- | --- |
@@ -294,6 +298,7 @@ flowchart LR
 | `GameEventBusTests` | 事件总线 | 发布送达、退订生效、多订阅者、无订阅者不抛、异常订阅者隔离、流水含事件/载荷/发布方法、流水容量裁剪 | 7 |
 | `LevelGridTests` | 边界条件 | 地图解析（尺寸/出生点/水果/敌人）、可通行规则（墙/冰砖/越界）、格子↔世界坐标、坏地图抛异常 | 4 |
 | `SaveServiceTests` | 存档 | 缺档默认值、读写往返、覆盖写、旧版本忽略、损坏 JSON 回退、负值钳制、空数据保护 | 7 |
+| `LevelSolverTests` | 关卡可解性（L4） | 两水果最少 6 步且路线逐步合法、同输入结果确定、不可解上报、状态上限如实上报、路过水果自动收集、冰砖视为墙、非法输入说明 | 7 |
 | `BootFlowTests` | 对局流程（PlayMode） | 启动进主菜单；开始/暂停/继续（含暂停中重复暂停）；吃完水果过关 + 写档 + 重来重置；被抓结算不写档；返回主菜单 | 5 |
 
 ---
@@ -308,7 +313,36 @@ flowchart LR
 
 ---
 
-## 9. 路线图与制作流程
+## 9. 关卡可解性验证（L4.1 最小闭环）
+
+**要回答的问题**：一关按当前规则能不能通？最少要走多少步？难度是否合理？（把「关卡设计」从手感猜测变成可量化验证）
+
+**模型与口径（重要，写结论前先声明）**
+- 状态 = (玩家所在格, 剩余水果集合 bitmask)；走过水果即吃掉，自动计入收集
+- 可通行 = 地图内且不是 `#`、不是 `B`（当前版本冰砖不可破坏）
+- **不建模敌人**：输出是**理论下界**；实际游玩为了躲敌人只会走 ≥ 最少步数
+- 状态上限 2,000,000；超限如实报「未能在上限内求解」，不假装有结论
+- 邻居按 上→下→左→右 固定顺序入队 → 同一张图永远得到同样的步数与路线（可复现）
+
+**输出指标**：是否可解 / 最少步数 / 搜索状态数 / 耗时 / 最优路线 / 不可解或超限原因
+
+**怎么跑**
+- 编辑器：`Tools > Bad Ice-Cream > 关卡可解性校验（输出到 Console）`
+- 批处理：`Unity.exe -batchmode -nographics -quit -projectPath <项目> -executeMethod BadIceCream.EditorTools.LevelSolverMenu.RunAllLevels -logFile Logs/solver.log`
+
+**当前结果**（2026-12-31，`SO_GameConfig.levels` 全部关卡）：
+
+| 关卡 | 可解 | 最少步数 | 搜索状态 | 耗时 | 最优路线 |
+| --- | --- | --- | --- | --- | --- |
+| `LV_01` | 是 | 26 | 321 | 2 ms | `DDDDDDUUUUUURRRRRRRDDRUURR` |
+
+路线读法：P(1,1) 下 6 步吃 (1,7) → 上 6 步回第 1 行 → 右 7 步 → 下 2 右 1 吃 (9,3) → 上 2 右 2 吃 (11,1)，合计 26 步。
+
+> 下一步 L4.2：扩充关卡、跑全量报告（步数/难度曲线）、自动玩家回放对照理论值、偏差来源说明。
+
+---
+
+## 10. 路线图与制作流程
 
 详细的分级任务清单、验收标准、面试追问见 **[docs/ROADMAP.md](docs/ROADMAP.md)**；每次迭代记录见 **[DEVLOG.md](DEVLOG.md)**。
 
@@ -324,15 +358,16 @@ flowchart LR
 
 ---
 
-## 10. 已知问题
+## 11. 已知问题
 
 - [ ] 仅 1 关、无选关；被抓一次即失败（无命数）；冰砖不可破坏；只能捡水果，没有破冰操作
+- [ ] 关卡可解性求解器目前不建模敌人与破冰（输出为理论下界）；破冰机制、敌人建模在后续版本再做
 - [ ] 存档只记录最高分 / 通关次数（没有设置项、选关解锁）；仅 1 关
 - [ ] 界面全部用代码构建（无 Prefab），HUD 字体动态取系统字体（换到无中文字体的机器会变方块）
 - [ ] 美术全部为占位图形，手感（移动/破冰节奏）尚未调
 
 ---
 
-## 11. 版权声明
+## 12. 版权声明
 
 本项目为个人学习用途的玩法复刻，非商业用途；`Bad Ice-Cream` 原作版权归 Nitrome 所有。仓库不包含原作的贴图、音频、关卡数据等任何受版权保护的资源。
