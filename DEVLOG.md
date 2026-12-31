@@ -657,3 +657,19 @@
 - 一页技术复盘 `docs/tech-review.md`（问题 → 方案 → 数据 → 收获）
 - 第二佐证：Profiler 测敌人 BFS 距离场帧耗时，或把 `GenerateReport` 的“配置时间节省”量化
 - 准备 3 层追问的回答（为什么 BFS 不用 A*、样本/状态上限怎么定、改规则/加敌人后怎么重算）
+
+---
+
+## 2026-12-31 · [L4.2 达标] 全绿确认 + 解释「Console 里的 1 红 2 黄」
+
+- 用户跑完 Test Runner 全绿（77 例）；反馈点「开始游戏」时 Console 有红色报错 → 核查截图后确认**不是游戏报错**：
+  - 红色 `[EventBus] 处理 ScoreChangedEvent 的订阅者抛出异常（发布自 ThrowingSubscriber_IsIsolated_AndOtherSubscribersStill…）` → 来自 EditMode 测试 `GameEventBusTests.ThrowingSubscriber_IsIsolated_AndOtherSubscribersStillReceive`：测试故意让一个订阅者抛异常来验证「异常隔离」，用 `LogAssert.Expect(LogType.Error)` 捕获，属于**预期日志**
+  - 两条黄色 `[Save] 读取存档失败…JSON parse error` / `[Save] 存档版本 0 与当前版本 1 不一致` → 来自 `SaveServiceTests` 的坏档 / 旧版本用例（同样被 `LogAssert.Expect(Warning)` 捕获）
+  - 时间戳佐证：这些日志在 23:05:58 的测试批次里（前面紧挨 `Executing IPrebuildSetup for Unity.PerformanceTesting.Editor.TestRunBuilder`）；23:05:44 点「开始游戏」时只有正常的 `[Flow] MainMenu → Playing`、吃水果、被抓、结算、回菜单日志
+- 处理：在 README 第 7 节加了一段说明（跑测试时 Console 的 1 红 2 黄是预期日志，正常 Play 不会出现）；测试本身不改（`LogAssert.Expect` 是 Unity 官方推荐做法）
+- 定级：L4.2 达标（报告 + 回放对照 + 77 测试全绿用户已确认）
+
+### 下一步（L4.3 深挖撑得住）
+- `docs/tech-review.md` 一页技术复盘（问题 → 方案 → 数据 → 收获）
+- 第二佐证：Profiler 实测敌人 BFS 帧耗时 / 求解器耗时
+- 3 层追问：为什么 BFS 不用 A*？状态上限怎么定、超限为何不算不可解？加敌人/破冰后怎么重算、为什么无敌人结果仍是有意义的？
