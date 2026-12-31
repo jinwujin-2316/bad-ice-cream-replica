@@ -35,6 +35,9 @@ namespace BadIceCream
         private const float FruitY = 0.42f;
         private const float EnemyY = 0.42f;
 
+        // 玩家与敌人的平面距离小于它就判抓到（0.6 格：刚好在双方身体开始重叠时，又不误伤相邻格 1.0 格）
+        private const float CatchDistance = 0.6f;
+
         // 重来 = 重载场景；用静态标记告诉新场景「加载后直接开玩，不要回主菜单」
         private static bool s_autoStartOnLoad;
 
@@ -94,6 +97,25 @@ namespace BadIceCream
 
         private void Update()
         {
+            // 连续碰撞检查：玩家和敌人相向而行、在同一帧互换格子时，双方都会“到达对方原来的格子”，
+            // 只比较格子编号会漏判（看起来就是互相穿过去）。这里每帧按平面距离再查一次，把这种情形补上。
+            if (CurrentPhase == Phase.Playing && Player != null && Enemies != null)
+            {
+                Vector3 playerPos = Player.transform.position;
+                foreach (EnemyAI enemy in Enemies)
+                {
+                    if (enemy == null) continue;
+                    Vector3 enemyPos = enemy.transform.position;
+                    float dx = playerPos.x - enemyPos.x;
+                    float dz = playerPos.z - enemyPos.z;
+                    if (dx * dx + dz * dz < CatchDistance * CatchDistance)
+                    {
+                        OnPlayerCaught();
+                        return;
+                    }
+                }
+            }
+
             // Esc：游玩 ⇄ 暂停；结算后按 R 快速重来
             if (Input.GetKeyDown(KeyCode.Escape))
             {
