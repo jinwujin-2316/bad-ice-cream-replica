@@ -1,0 +1,56 @@
+# Unity generated folders
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+[Rr]ecordings/
+
+# Unity details
+sysinfo.txt
+crashlytics-build.properties
+*.stackdump
+
+# Asset Store / packages
+/Assets/AssetStoreTools*
+/Assets/StreamingAssets/aa*
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+
+# Build artifacts
+*.apk
+*.aab
+*.unitypackage
+*.app
+[Ee]xported[Oo]bj/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local tooling / AI notes
+.workbuddy/

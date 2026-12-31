@@ -1,0 +1,254 @@
+# Bad Ice-Cream Replica
+
+> 学习用复刻项目：用 Unity 6 + URP 2D 重做 Nitrome 经典小游戏《Bad Ice-Cream》的核心玩法（网格冰面 / 破冰 / 收集水果 / 躲避敌人）。
+> 不含任何原版美术与音频资源，画面全部使用占位图形，仅用于个人学习与作品集展示。
+
+**当前状态**：`L1.0 起步`（工程初始化完成，尚无游戏逻辑） → **目标**：`L3.3 稳线` + `L4.3 亮点（关卡可解性验证闭环）`
+
+| 项 | 内容 |
+| --- | --- |
+| 引擎 | Unity 6000.0.57f1（Unity 6）+ URP 17.0.4（2D） |
+| 语言 | C#（.NET Standard 2.1） |
+| 输入 | Input System 1.14.2 |
+| 测试 | Unity Test Framework 1.5.1 |
+| 平台 | Windows / macOS（PC 优先） |
+| 工程化 | Git 按功能提交 · ScriptableObject 配置驱动 · 状态机 + 事件总线 · EditMode/PlayMode 测试 · 本地存档 |
+
+---
+
+## 1. 玩法目标（复刻范围）
+
+- 俯视网格竞技场，玩家用方向键 / WASD 上下左右移动（无跳跃）
+- 地图由不可破坏的冰墙、可破坏的冰砖、水果、敌人出生点构成
+- 部分水果被封在冰砖里，必须先把冰砖破掉才能吃到
+- 吃完全部水果 → 过关；被敌人碰到 → 掉一条命；命耗尽 → 结算失败
+- 敌人逐关变多、变快，布局变复杂
+- 目标品质：**除美术资源外，达到可上架小游戏的标准**（流程完整、可暂停重开、存档、设置、打包可分发）
+
+### 操作（规划）
+
+| 动作 | 按键 |
+| --- | --- |
+| 移动 | WASD / 方向键 |
+| 破冰 | 朝冰砖方向持续按住（原地蓄力，短硬直） |
+| 暂停 | Esc |
+| 重开本关 | R |
+
+---
+
+## 2. 当前进度与定级（按 L1–L5 细则）
+
+> 定级只看“有证据的硬指标”，每达到一档就在 `README` / `DEVLOG` 里补上对应证据。
+
+| 档位 | 硬指标 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| L1.1 能编译能跑 | 场景能运行、核心动作有可见输出 | [ ] 进行中 | — |
+| L1.2 有简易反馈 | 按键/点击触发，结果能在界面看到 | [ ] | — |
+| L1.3 闭环成立 | 开始→胜负→结算→重开，连玩 3 次不崩 | [ ] | — |
+| L2.1 界面成体系 | 主界面/战斗界面/结算界面分离，命名有规范 | [ ] | — |
+| L2.2 流程稳定 | 开始/暂停/结束/重开不丢状态，连点/快速重开不崩，有 60 秒演示视频 | [ ] | — |
+| L2.3 投得出简历 | 数值集中管理、可打包、README 完整、GitHub 提交记录 | [ ] | — |
+| L3.1 数据外置 | ScriptableObject 配置驱动 + 缺表/字段校验报错 | [ ] | — |
+| L3.2 架构解耦 | 状态机管理流程 + 事件总线解耦 UI 与逻辑 | [ ] | — |
+| L3.3 工程规范达标 | 3 类测试全过 + 存档 + 架构图 + 按功能提交 | [ ] | — |
+| L4.1 亮点立项 | 选定“关卡可解性验证”并做出最小闭环 | [ ] | — |
+| L4.2 验证闭环 | 假设→实现→模拟→结论，有图表与报告 | [ ] | — |
+| L4.3 深挖撑得住 | 3 层追问不卡壳 + 一页技术复盘 + 第二佐证 | [ ] | — |
+
+**定级记录**
+
+| 日期 | 等级 | 依据 | 下一档差距 |
+| --- | --- | --- | --- |
+| 2026-12-31 | 未达 L1.1（L0 起步） | 仅有 URP 空模板与 `SampleScene`，无脚本、无 git 仓库 | L1.1：能运行并产生可见输出 |
+
+---
+
+## 3. 快速开始
+
+### 环境
+
+- Unity Hub + **Unity 6000.0.57f1**（含 URP 模板所需模块）
+- 无需安装额外包，依赖见 `Packages/manifest.json`
+
+### 运行
+
+1. `git clone <repo-url>` 后，用 Unity Hub「Add project from disk」选择根目录
+2. 用 6000.0.57f1 打开，等待首次导入完成
+3. 打开 `Assets/_Project/Scenes/Boot.unity`（**当前阶段**：`Assets/Scenes/SampleScene.unity`）
+4. 点击 Play
+
+### 测试
+
+`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（当前尚无测试，L3.3 前补齐至少 3 类）
+
+### 打包
+
+`File > Build Profiles` → Windows x64 → Build（当前尚未验证可打包，L2.3 前完成首次打包并让别人跑通）
+
+---
+
+## 4. 目录结构
+
+```
+Assets/
+  _Project/                 # 全部自研内容，与模板/第三方隔离
+    Scenes/                 # Boot.unity（唯一常驻场景），UI 面板用 Prefab 切状态
+    Scripts/
+      Core/                 # GameStateMachine、GameEventBus、GameEvents、ServiceLocator
+      Config/               # SO_GameConfig、SO_LevelConfig、LevelValidator
+      Gameplay/             # LevelGrid、PlayerController、IceBlock、Fruit、EnemyAI、LevelController
+      UI/                   # MainMenuView、HudView、PauseView、ResultView
+      Save/                 # SaveService、SaveData
+    Config/                 # *.asset 配置资产（关卡表、全局数值）
+    Prefabs/                # PF_ 前缀
+    Art/                    # 占位图形（T_ / M_ 前缀），后续可整体替换
+    Settings/               # URP / Input 资产
+    Tests/
+      EditMode/
+      PlayMode/
+docs/
+  ROADMAP.md                # 分级制作路线与验收清单
+  reports/                  # L4 验证报告与图表
+DEVLOG.md                   # 开发日志（按迭代追加）
+```
+
+**命名规范**：脚本/类 `PascalCase`；资源前缀 `PF_`(Prefab) `SO_`(ScriptableObject) `SC_`(Scene) `T_`(Texture) `M_`(Material) `UI_`(UI 元素) `LV_`(关卡配置)；事件 `OnXxx`；私有字段 `_camelCase`。
+
+**当前实际情况**：仅有 `Assets/Scenes/SampleScene.unity`、`Assets/InputSystem_Actions.inputactions` 与模板自带文件夹，上述 `_Project/` 目录在 L1.1 阶段开始搭建。
+
+---
+
+## 5. 架构设计（目标态）
+
+> L1–L2 阶段先用最简单的 `GameManager` 跑通，L3.2 再重构成下面这版，并在 DEVLOG 里记录重构前后对比。
+
+### 5.1 流程状态机
+
+```mermaid
+stateDiagram-v2
+    [*] --> Boot
+    Boot --> MainMenu: 配置加载与校验通过
+    Boot --> [*]: 配置错误 → 报错面板
+    MainMenu --> Playing: 开始游戏 / 选关
+    Playing --> Paused: Esc
+    Paused --> Playing: 继续
+    Paused --> MainMenu: 返回主菜单
+    Playing --> Result: 水果清空 / 命耗尽
+    Result --> Playing: 重开本关
+    Result --> MainMenu: 返回
+```
+
+### 5.2 模块与数据流
+
+```mermaid
+flowchart LR
+    Input[Input System] --> Player[PlayerController]
+    Player -- 发布: 移动/破冰/拾取 --> EB[(GameEventBus)]
+    Enemy[EnemyAI] -- 发布: 抓到玩家 --> EB
+    LC[LevelController] -- 订阅: 计分与胜负判定 --> EB
+    LC -- 请求切换状态 --> SM[GameStateMachine]
+    SM -- 发布: 状态变化 --> EB
+    EB --> HUD[HudView]
+    EB --> Result[ResultView]
+    HUD -- 请求: 暂停/重开 --> SM
+    Cfg[SO_GameConfig / SO_LevelConfig] --> LC
+    Cfg --> Player
+    Cfg --> Enemy
+    Save[SaveService] <--> SM
+```
+
+**分工原则**
+
+- `LevelController` 是唯一改战斗数据（命数、剩余水果、得分）的地方
+- UI 只订阅事件、只发“请求”（暂停/重开），**不直接改战斗数据**
+- 事件总线用静态 `GameEventBus` + 强类型事件结构体；开发构建下记录事件流水日志，解决“谁发的事件难定位”（`Debug` 面板按帧倒序查看）
+
+### 5.3 关键设计取舍（面试用）
+
+| 问题 | 选择 | 理由 | 代价 |
+| --- | --- | --- | --- |
+| 单场景 vs 多场景 | 单 `Boot` 场景 + 状态机 + UI 面板 Prefab | 切状态零加载、重开不重建场景、状态集中可控 | 需要自己管理面板生命周期 |
+| 配置用 SO 还是 CSV/JSON | `ScriptableObject` | 类型安全、Inspector 直接改、可引用 Prefab/贴图、无需写解析器 | 不能热更；若后续要做策划批量编辑再补 CSV 导入层 |
+| 敌人寻路 | 从玩家做一次 BFS 距离场，敌人沿梯度下降 | N 个敌人只算 1 次 BFS，无卡顿；天然回溯可追踪 | 只适用于均匀网格 |
+| 事件总线是否难调试 | 保留总线 + 事件流水日志 + 编译期强类型事件 | 解耦收益大于调试成本 | 需要约定“事件命名 / 谁发布谁负责” |
+| 双人模式 | 放到 L4 之后的可选扩展 | 不阻塞主线达标 | 输入与相机需要再抽象一层 |
+
+---
+
+## 6. 配置表说明
+
+### 6.1 `SO_GameConfig`（全局数值）
+
+| 字段 | 含义 | 默认值（待调） |
+| --- | --- | --- |
+| `playerMoveSecondsPerCell` | 玩家每格移动耗时 | 0.14 |
+| `breakIceSeconds` | 破一块冰耗时 | 0.35 |
+| `enemyMoveSecondsPerCell` | 敌人每格移动耗时 | 0.22 |
+| `startingLives` | 初始命数 | 3 |
+| `scorePerFruit` | 每个水果得分 | 100 |
+| `clearBonus` | 过关奖励分 | 200 |
+
+### 6.2 `SO_LevelConfig`（关卡）
+
+`grid` 为字符串数组，每个字符是一格：
+
+| 字符 | 含义 |
+| --- | --- |
+| `.` | 空地 |
+| `#` | 不可破坏冰墙 |
+| `B` | 可破坏冰砖 |
+| `F` | 水果 |
+| `I` | 冰封水果（需先破冰） |
+| `P` | 玩家出生点（每关恰好 1 个） |
+| `E` | 敌人出生点 |
+| `Q` | 2P 出生点（可选，双人模式预留） |
+
+**校验规则（`LevelValidator`，L3.1 交付）**：行长一致、行数在 5–21 之间、恰好 1 个 `P`、至少 1 个 `F`、四周边界封闭为 `#`、非法字符立即报错并指出关卡 ID 与行列。校验失败时在 Boot 阶段弹出明确错误，而不是进游戏后静默异常。
+
+---
+
+## 7. 测试策略
+
+| 类型 | 内容 | 模式 |
+| --- | --- | --- |
+| 核心数值 | 得分计算、命数扣减与下限、过关奖励 | EditMode |
+| 状态切换 | 合法/非法状态迁移（暂停时不能再暂停、结算后不能直接改数据） | EditMode |
+| 边界条件 | `LevelValidator` 对缺 `P` / 多 `P` / 行长不等 / 无水果的拦截 | EditMode |
+| 对局流程 | 开始→吃果→过关→结算→重开；被敌人抓到→掉命→失败 | PlayMode |
+
+---
+
+## 8. 存档
+
+`Application.persistentDataPath/save.json`，字段：`bestScore`、`unlockedLevel`、`masterVolume`、`sfxVolume`、`version`。
+退出重进后最高分与解锁进度不丢；存档带版本号，读取失败时回退默认值并提示。
+
+---
+
+## 9. 路线图与制作流程
+
+详细的分级任务清单、验收标准、面试追问见 **[docs/ROADMAP.md](docs/ROADMAP.md)**；每次迭代记录见 **[DEVLOG.md](DEVLOG.md)**。
+
+| 阶段 | 目标档位 | 核心交付 | 预估 |
+| --- | --- | --- | --- |
+| S0 工程初始化 | L1.0 | git、.gitignore、目录规范、首次提交 | 0.5 天 |
+| S1 最小闭环 | L1.1 → L1.3 | 网格、移动、破冰、水果、胜负、重开 | 2–4 天 |
+| S2 可玩 Demo | L2.1 → L2.3 | 三套 UI、状态稳定、可打包、README 完整 | 6–10 天 |
+| S3 工程化 | L3.1 → L3.3 | 配置驱动 + 校验、状态机 + 事件总线、测试、存档 | 6–10 天 |
+| S4 技术亮点 | L4.1 → L4.3 | 关卡可解性验证闭环 + 报告 + 技术复盘 | 5–8 天 |
+
+> 合计约 20–33 天。单项目做到 L4.3 即封顶，不要继续堆功能。
+
+---
+
+## 10. 已知问题
+
+- [ ] 当前只有 URP 空模板，**没有任何游戏逻辑**，无法游玩
+- [ ] 暂无测试、无存档、无打包验证
+- [ ] 美术全部为占位图形，手感（移动/破冰节奏）尚未调
+
+---
+
+## 11. 版权声明
+
+本项目为个人学习用途的玩法复刻，非商业用途；`Bad Ice-Cream` 原作版权归 Nitrome 所有。仓库不包含原作的贴图、音频、关卡数据等任何受版权保护的资源。
