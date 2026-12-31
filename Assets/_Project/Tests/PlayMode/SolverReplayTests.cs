@@ -52,6 +52,7 @@ namespace BadIceCream.Tests
                 if (enemy != null) Object.Destroy(enemy.gameObject);
 
             lc.Events.Publish(new GameRequestEvent(GameRequestType.StartGame, "replay-test"));
+            lc.Events.Publish(new GameRequestEvent(GameRequestType.StartLevel, "replay-test", 0));
             Assert.AreEqual(GameState.Playing, lc.CurrentState);
 
             int moves = 0;

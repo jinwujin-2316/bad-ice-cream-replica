@@ -4,7 +4,7 @@ using UnityEngine.UI;
 
 namespace BadIceCream
 {
-    /// <summary>主菜单界面：标题、操作提示、历史最高分、开始游戏 / 退出游戏。</summary>
+    /// <summary>主菜单界面：标题、操作提示、历史最高分与通关进度、开始游戏 / 退出游戏。</summary>
     public sealed class MainMenuView
     {
         private GameObject _root;
@@ -34,10 +34,13 @@ namespace BadIceCream
             _root.SetActive(false);
         }
 
-        /// <summary>L3.3：显示存档里的历史最高分（0 表示还没通关过）。</summary>
-        public void SetBestScore(int bestScore)
+        /// <summary>显示历史最高分与通关进度（total ≤ 0 表示还不知道关卡数，只显示最高分）。</summary>
+        public void SetProgress(int bestScore, int cleared, int total)
         {
-            _bestScoreText.text = bestScore > 0 ? $"历史最高分  {bestScore}" : "历史最高分  —";
+            string best = bestScore > 0 ? bestScore.ToString() : "—";
+            _bestScoreText.text = total > 0
+                ? $"历史最高分  {best}    已通关  {cleared} / {total}"
+                : $"历史最高分  {best}";
         }
 
         public void Show() => _root.SetActive(true);

@@ -699,3 +699,75 @@
 ### 状态
 - L4.3 确认后即 **L4 全部达标（L4.3 · 单项目天花板）**；L5 属产品/影响力级，非实习阶段目标
 - 剩余可做（可选）：破冰机制、多关卡推进/选关、命数系统、TMP 字体、新录 60 秒视频（4 关版）
+
+---
+
+## 2026-12-31 · [功能扩展 v1 待运行验证] 选关界面 + 多关推进
+
+**需求**：在不动 L1–L4 已有行为的前提下，把「单关循环」扩成「多关推进」：主菜单 → 选关 → 游玩 → 过关解锁下一关 → 下一关 / 全部通关；进度存档、退出重进不丢。
+
+**提交**：`feat: 功能扩展 v1——选关界面与多关推进（状态机 / 进度规则 / 存档 v2 迁移）`
+
+### 一、功能扩展的标准流程（我自己照这个顺序做的，也建议你以后照这个顺序）
+
+1. **先写验收口径**（能打钩的句子，不是“做个选关”）
+   - 选关列出全部关卡；第 1 关始终可进；过关解锁下一关；未解锁灰显不可点
+   - 过关后才写档：解锁进度、每关最高分；失败不写档
+   - 结算：过关且有下一关 → 「下一关」按钮 / `N`；最后一关过关 → 标题「全部通关！」
+   - 旧存档不能丢（v1 → v2 迁移）
+2. **影响面盘点**（哪几层要动、哪层不动）
+   | 层 | 要不要动 | 具体 |
+   | --- | --- | --- |
+   | 规则（纯逻辑） | 动 | 新增 `Core/ProgressRules`：解锁 / 每关最高分 / 过关记账 |
+   | 事件契约 | 动 | `GameState` 加 `LevelSelect`；`GameRequestType` 加 `StartLevel`/`NextLevel`/`BackToLevelSelect`；`GameRequestEvent` 加 `LevelIndex`；新增 `LevelStartedEvent`、`LevelProgressEvent`；`LevelFinishedEvent` 加 `LevelIndex/HasNextLevel/AllCleared`，`BestScore` 语义改为**本关**最高分 |
+   | 状态机 | 动 | 白名单加 `Boot→LevelSelect`、`MainMenu→LevelSelect`、`LevelSelect→Playing`；**删掉** `MainMenu→Playing`（开局必须经选关） |
+   | 存档 | 动 | `SaveData` v2 加 `highestUnlocked` / `levelBestScores`；`SaveService` 加 v1→v2 迁移 |
+   | 流程控制器 | 动 | `LevelController` 决定加载哪一关、校验是否解锁、过关记账、发进度事件；切关/重来/回选关沿用「重载场景 + 静态意图」 |
+   | 界面 | 动 | 新增 `LevelSelectView`；`MainMenuView` 显示进度；`HudView` 显示关卡名；`ResultView` 加「下一关 / 选择关卡 / 全部通关」 |
+   | 已有玩法（`LevelGrid/Player/Enemy/Fruit/Solver`） | **不动** | 这正是「配置驱动 + 事件解耦」的收益：扩功能只碰流程与界面 |
+3. **数据与兼容先定**：存档加字段必须 `version + 1` 并写迁移，不能直接丢旧档
+4. **先写纯逻辑 + 测试**（EditMode），再接流程（`LevelController` / 状态机），最后做界面（只订阅事件、只发请求）
+5. **回归旧测试、补新测试**（PlayMode 真加载 `Boot` 场景走流程）
+6. **手动验收清单 → 文档 → 提交**
+
+### 二、这次具体做了什么
+
+- **`Core/ProgressRules`（新）**：`Normalize`（数组对齐关卡数、负值归零、`highestUnlocked` 钳制）、`IsUnlocked`、`IsCleared`、`ClearedCount`、`LevelBest`、`HasNextLevel`、`ApplyWin`（通关次数+1、全局/本关最高分、解锁下一关；通过 out 返回 `isNewLevelRecord` / `unlockedNextLevel`）
+- **`Core/GameEvents`**：状态/请求/事件扩展如上；`GameRequestEvent` 加 `LevelIndex`（默认 -1，旧调用不破）；`LevelFinishedEvent.BestScore` 改为本关最高分（结算/选关展示更合理）
+- **`Core/GameStateMachine`**：白名单改 `Boot→{MainMenu, LevelSelect, Error, Playing}`、`MainMenu→{LevelSelect}`、`LevelSelect→{Playing}`、`Playing→{Paused, Result}`、`Paused→{Playing}`
+- **`Save/SaveData` v2 + `SaveService` 迁移**：`highestUnlocked`（0 起最高解锁下标）、`levelBestScores`（每关最高分）；读取到 v1 时保留 `bestScore/clearCount`、解锁进度从第 1 关开始，打 `[Save]` 日志；未知版本/损坏仍回退默认值 + Warning
+- **`Gameplay/LevelController`**：
+  - 静态意图 `s_pendingLevelIndex` / `s_initialState` 取代原来的 `s_autoStartOnLoad`：`LoadLevel(index, initialState)` 重载场景后按意图加载关卡并进入 MainMenu / LevelSelect / Playing
+  - `StartGame`（主菜单 → 选关）、`StartLevel`（校验下标与解锁；**选当前已加载的关卡不重载直接开局**，否则重载换关）、`NextLevel`（Result 且已解锁时切下一关）、`Restart`（当前关重开）、`BackToMainMenu`、`BackToLevelSelect`
+  - 进游玩发 `LevelStartedEvent`；读档/过关后发 `LevelProgressEvent`；`FinishLevel(true)` 走 `ProgressRules.ApplyWin` 后写档
+  - 选关界面 `Esc` 回主菜单；结算 `N` = 下一关
+- **界面**：
+  - `UI/LevelSelectView`（新）：根据 `LevelProgressEvent` 动态建按钮（≤4 关 2 列、>4 关 3 列）；已解锁白/绿字（可挑战 / 已通关·最高分 x）、未解锁灰显不可点；顶部汇总「已解锁 x/n · 已通关 x/n」；返回主菜单
+  - `MainMenuView`：`SetProgress` 显示「历史最高分 x · 已通关 y/n」
+  - `HudView`：顶部正中 `SetLevel` 显示「第一关 1/4」
+  - `ResultView`：标题三态（过关！/被抓住了！/全部通关！）；本关最高分/新纪录；按钮随状态切换（过关有下一关：下一关 + 重来 + 返回主菜单；否则：重来 + 选择关卡 + 返回主菜单）；提示文案 `N` / `R` 同步
+  - `UIRoot`：多持有 `LevelSelect`；新增订阅 `LevelStartedEvent` / `LevelProgressEvent`；`BackToLevelSelect` 请求
+
+### 三、关键决定与取舍
+- **切关继续用「重载场景 + 静态意图」**：与原有重来/回菜单一致，重置最彻底（无残留订阅/计时/实体）；代价是切关有几十 ms 停顿。选当前关直接开局、避免无意义重载
+- **`MainMenu → Playing` 从白名单删除**：多关后「直接开局」语义不清（开哪关？）；强制经选关，状态机测试同步更新
+- **`ProgressRules` 放 Core 做纯函数**：解锁与记账规则可 EditMode 直接测，不依赖场景；`LevelController` 只做时机编排
+- **`ApplyWin` 的 `isNewLevelRecord` 看本关纪录**：不同关满分不同（3 果 500 / 6 果 800），拿全局最高分比会误判；主菜单仍展示全局最高分
+- **存档加字段用迁移而非重建**：v1 只丢「解锁进度」不丢最高分；`Normalize` 兜底关卡数量增减（数组裁剪/补零、下标钳制）
+- **选关数据用 `LevelProgressEvent` 快照而不是让 UI 读配置/存档**：UI 仍不认识 `LevelController` 与 `SaveService`
+
+### 四、测试与踩坑
+- 新增 `Tests/EditMode/ProgressRulesTests`（10 例）；`GameStateMachineTests` 重写合法/非法迁移表（9 合法 / 24 非法，36 例）；`SaveServiceTests` 加 v1→v2 迁移、进度负值钳制、写出 JSON 含版本与进度字段（13 例）
+- `PlayMode/BootFlowTests` 重写为 10 例：开局经选关；锁定/越界关卡被拒；过关写进度并解锁；**下一关加载第 2 关**；预置存档进第 4 关，过关标记 `AllCleared` 且 `NextLevel` 不重载；回选关；`SolverReplayTests` 改为 `StartGame` + `StartLevel(0)`
+- **踩坑 1**：`LevelSelectView` 里方法名 `best(int)` 与局部变量 `int best = best(i)` 冲突 → 方法改名 `BestAt`
+- **踩坑 2（值得记住）**：`SceneManager.LoadScene` 在帧末才生效。PlayMode 测试里 `StartLevel(3)` 触发重载后立刻断言 `CurrentState == Playing` 读到的还是旧场景 → 失败；改为「轮询等 `LevelController.Instance` 变新 + `yield return null`」再断言。同时 `TearDown` 改为先 `yield return null` 等挂起重载跑完，再清 `SaveService.OverridePath`，避免挂起重载读真实存档
+- 实测：`EditMode 99/99`、`PlayMode 12/12`（合计 **111**），批处理全绿；Roslyn 编译 exit 0
+
+### 五、待用户手动验收（Unity 打开后按 Play）
+1. 主菜单显示「历史最高分 x · 已通关 y/4」；点「开始游戏」→ 选关界面；第 1 关可点，第 2–4 关灰显「未解锁」
+2. 点第 1 关 → HUD 顶部显示「第一关 1/4」；吃完 3 个水果 → 结算「过关！」+「新纪录！本关最高分 500」+ 按钮为 `下一关` / `重来` / `返回主菜单`
+3. 按 `N`（或点下一关）→ 直接进入第 2 关（HUD「第二关 2/4」）
+4. 被抓/重来/返回主菜单 → 再进选关：第 2 关显示「可挑战」；第 1 关显示「已通关 · 最高分 500」
+5. **退出 Play 再 Play** → 主菜单显示「已通关 1/4」；选关第 2 关仍解锁（存档持久化）；旧存档自动迁移，最高分不丢
+6. 逐关打到第 4 关通关 → 标题「全部通关！」，中间按钮为「选择关卡」
+7. 选关界面按 `Esc` → 回主菜单；Console 无红色报错

@@ -29,7 +29,7 @@ namespace BadIceCream
         [Min(0)] public int clearBonus = 200;
 
         [Header("关卡表")]
-        [Tooltip("按顺序配置关卡资产（LV_ 前缀）；当前版本只玩第 1 关，多关推进在后续版本接入")]
+        [Tooltip("按顺序配置关卡资产（LV_ 前缀）；第 1 关始终解锁，过关解锁下一关")]
         public SO_LevelConfig[] levels = new SO_LevelConfig[0];
     }
 }

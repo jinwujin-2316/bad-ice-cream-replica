@@ -8,11 +8,13 @@ namespace BadIceCream
     /// <summary>
     /// 关卡与流程入口（挂在场景的 "Game" 对象上）：
     ///   1. 校验配置（LevelValidator）：坏配置直接停在错误面板，不静默继续；
-    ///   2. 按 SO_LevelConfig 的字符地图，用占位方块拼出地板 / 冰墙 / 冰块；
-    ///   3. 生成三个实体：玩家、水果、敌人；
+    ///   2. 读档 + 修整多关进度（ProgressRules）：已解锁到第几关、每关最高分；
+    ///   3. 按当前关卡的 SO_LevelConfig 字符地图，用占位方块拼出地板 / 冰墙 / 冰块并生成实体；
     ///   4. L3.2：流程交给 GameStateMachine（白名单迁移），对外只通过 GameEventBus 通信——
-    ///      发布 状态变化 / 得分 / 水果数 / 结算 / 配置错误 事件；订阅 UI 发来的请求事件。
+    ///      发布 状态变化 / 关卡开始 / 得分 / 水果数 / 结算 / 选关进度 / 配置错误 事件；订阅 UI 发来的请求事件。
     ///      本类不引用任何界面视图，界面也不引用本类；副作用（时间缩放、输入开关）仍由本类掌控。
+    ///   5. 功能扩展：选关（StartLevel）+ 多关推进（过关解锁下一关，结算「下一关」）。
+    ///      切关 / 重来 / 回菜单沿用「重载场景」：用静态标记告诉新场景「加载哪一关、直接进哪个状态」。
     /// </summary>
     public sealed class LevelController : MonoBehaviour
     {
@@ -26,8 +28,9 @@ namespace BadIceCream
         // 玩家与敌人的平面距离小于它就判抓到（0.6 格：刚好在双方身体开始重叠时，又不误伤相邻格 1.0 格）
         private const float CatchDistance = 0.6f;
 
-        // 重来 = 重载场景；用静态标记告诉新场景「加载后直接开玩，不要回主菜单」
-        private static bool s_autoStartOnLoad;
+        // 重载场景时携带的一次性意图：目标关卡下标（-1 = 不指定，用第 1 关）与加载后要进入的状态
+        private static int s_pendingLevelIndex = -1;
+        private static GameState s_initialState = GameState.MainMenu;
 
         public static LevelController Instance { get; private set; }
 
@@ -40,6 +43,13 @@ namespace BadIceCream
         public LevelGrid Grid { get; private set; }
         public PlayerController Player { get; private set; }
         public EnemyAI[] Enemies { get; private set; }
+
+        /// <summary>当前关卡下标（对应 config.levels）。</summary>
+        public int CurrentLevelIndex { get; private set; }
+
+        public SO_LevelConfig CurrentLevel => config != null && config.levels != null && CurrentLevelIndex >= 0 && CurrentLevelIndex < config.levels.Length
+            ? config.levels[CurrentLevelIndex]
+            : null;
 
         public GameState CurrentState => _fsm.Current;
         public bool IsPlaying => _fsm.Current == GameState.Playing;
@@ -71,10 +81,6 @@ namespace BadIceCream
 
             _events.Subscribe<GameRequestEvent>(OnGameRequest);
 
-            // L3.3：启动时读档（失败自动回退默认值），把最高分通过事件交给界面展示
-            _save = SaveService.Load();
-            _events.Publish(new SaveDataLoadedEvent(_save.bestScore, _save.clearCount));
-
             // L3.1：先校验配置，任何一条不通过就停在错误界面（Console 同时打 Error），不静默继续
             List<string> errors = LevelValidator.Validate(config);
             if (errors.Count > 0)
@@ -85,7 +91,21 @@ namespace BadIceCream
                 return;
             }
 
-            Grid = new LevelGrid(config.levels[0].grid);
+            // L3.3：启动时读档（失败自动回退默认值）；功能扩展：把进度修整成和关卡表一致
+            _save = SaveService.Load();
+            ProgressRules.Normalize(_save, config.levels.Length);
+            _events.Publish(new SaveDataLoadedEvent(_save.bestScore, _save.clearCount));
+            PublishLevelProgress();
+
+            // 决定本次加载哪一关、加载后进哪个状态（重载场景时由静态意图带入；普通启动 = 第 1 关 + 主菜单）
+            int requested = s_pendingLevelIndex;
+            GameState initialState = s_initialState;
+            s_pendingLevelIndex = -1;
+            s_initialState = GameState.MainMenu;
+
+            CurrentLevelIndex = requested >= 0 && requested < config.levels.Length ? requested : 0;
+
+            Grid = new LevelGrid(config.levels[CurrentLevelIndex].grid);
 
             CreateMaterials();
             BuildBoard();
@@ -93,15 +113,13 @@ namespace BadIceCream
 
             TotalFruits = _fruits.Count;
 
-            if (s_autoStartOnLoad)
-            {
-                s_autoStartOnLoad = false;
+            if (initialState != GameState.Playing && initialState != GameState.LevelSelect)
+                initialState = GameState.MainMenu;
+
+            if (initialState == GameState.Playing)
                 EnterPlaying();
-            }
             else
-            {
-                ChangeState(GameState.MainMenu);
-            }
+                ChangeState(initialState);
         }
 
         private void OnDestroy()
@@ -131,17 +149,23 @@ namespace BadIceCream
                 }
             }
 
-            // Esc：游玩 ⇄ 暂停。发「请求事件」而不是直接改状态，和按钮走同一条路径
+            // Esc：游玩 ⇄ 暂停；选关界面 → 返回主菜单。发「请求事件」而不是直接改状态，和按钮走同一条路径
             if (Input.GetKeyDown(KeyCode.Escape))
             {
                 if (_fsm.Current == GameState.Playing) _events.Publish(new GameRequestEvent(GameRequestType.Pause, "Esc"));
                 else if (_fsm.Current == GameState.Paused) _events.Publish(new GameRequestEvent(GameRequestType.Resume, "Esc"));
+                else if (_fsm.Current == GameState.LevelSelect) _events.Publish(new GameRequestEvent(GameRequestType.BackToMainMenu, "Esc"));
                 return;
             }
 
-            // 结算后按 R 快速重来
-            if (_fsm.Current == GameState.Result && Input.GetKeyDown(KeyCode.R))
-                _events.Publish(new GameRequestEvent(GameRequestType.Restart, "R"));
+            // 结算后：R 快速重来；N 进入下一关（是否真的有下一关由流程判断）
+            if (_fsm.Current == GameState.Result)
+            {
+                if (Input.GetKeyDown(KeyCode.R))
+                    _events.Publish(new GameRequestEvent(GameRequestType.Restart, "R"));
+                else if (Input.GetKeyDown(KeyCode.N))
+                    _events.Publish(new GameRequestEvent(GameRequestType.NextLevel, "N"));
+            }
 
             // F1：打印最近 20 条事件流水（回答「事件总线怎么定位谁发的事件」）
             if (Input.GetKeyDown(KeyCode.F1))
@@ -155,7 +179,13 @@ namespace BadIceCream
             switch (request.Type)
             {
                 case GameRequestType.StartGame:
-                    if (_fsm.Current == GameState.MainMenu) EnterPlaying();
+                    if (_fsm.Current == GameState.MainMenu) ChangeState(GameState.LevelSelect);
+                    break;
+                case GameRequestType.StartLevel:
+                    TryStartLevel(request.LevelIndex);
+                    break;
+                case GameRequestType.NextLevel:
+                    NextLevel();
                     break;
                 case GameRequestType.Pause:
                     PauseGame();
@@ -169,10 +199,52 @@ namespace BadIceCream
                 case GameRequestType.BackToMainMenu:
                     BackToMainMenu();
                     break;
+                case GameRequestType.BackToLevelSelect:
+                    BackToLevelSelect();
+                    break;
                 case GameRequestType.Quit:
                     QuitGame();
                     break;
             }
+        }
+
+        /// <summary>选关界面点了某一关：必须已解锁；选的就是当前已加载的关直接开局，否则重载场景换关。</summary>
+        private void TryStartLevel(int levelIndex)
+        {
+            if (_fsm.Current != GameState.LevelSelect) return;
+
+            if (levelIndex < 0 || levelIndex >= config.levels.Length)
+            {
+                Debug.LogWarning($"[Flow] 关卡下标 {levelIndex} 超出配置范围（0–{config.levels.Length - 1}），忽略");
+                return;
+            }
+            if (!ProgressRules.IsUnlocked(_save, levelIndex))
+            {
+                Debug.LogWarning($"[Flow] 关卡 {levelIndex + 1} 尚未解锁（已解锁到第 {_save.highestUnlocked + 1} 关），拒绝进入");
+                return;
+            }
+
+            if (levelIndex == CurrentLevelIndex)
+            {
+                EnterPlaying();   // 棋盘已经是这一关，不用重载
+                return;
+            }
+            LoadLevel(levelIndex, GameState.Playing);
+        }
+
+        /// <summary>结算界面点「下一关」：必须有下一关且已解锁（过关时已解锁）。</summary>
+        private void NextLevel()
+        {
+            if (_fsm.Current != GameState.Result) return;
+
+            int next = CurrentLevelIndex + 1;
+            if (!ProgressRules.HasNextLevel(CurrentLevelIndex, config.levels.Length)) return;
+            if (!ProgressRules.IsUnlocked(_save, next))
+            {
+                Debug.LogWarning($"[Flow] 下一关（第 {next + 1} 关）尚未解锁，拒绝进入");
+                return;
+            }
+            LoadLevel(next, GameState.Playing);
         }
 
         private void EnterPlaying()
@@ -180,6 +252,7 @@ namespace BadIceCream
             if (!ChangeState(GameState.Playing)) return;
 
             // 进入游玩时推一次初始数据：HUD 不读战斗数据，完全靠事件刷新
+            _events.Publish(new LevelStartedEvent(CurrentLevelIndex, config.levels.Length, config.levels[CurrentLevelIndex].displayName));
             _events.Publish(new FruitCountChangedEvent(RemainingFruits, TotalFruits, false));
             _events.Publish(new ScoreChangedEvent(Score, 0, false));
         }
@@ -232,17 +305,30 @@ namespace BadIceCream
             }
         }
 
+        /// <summary>重来：重载同一关并直接开局。</summary>
         private void Restart()
         {
-            Time.timeScale = 1f;
-            s_autoStartOnLoad = true;
-            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+            if (_fsm.Current != GameState.Paused && _fsm.Current != GameState.Result) return;
+            LoadLevel(CurrentLevelIndex, GameState.Playing);
         }
 
         private void BackToMainMenu()
         {
+            LoadLevel(-1, GameState.MainMenu);
+        }
+
+        private void BackToLevelSelect()
+        {
+            if (_fsm.Current != GameState.Result && _fsm.Current != GameState.Paused) return;
+            LoadLevel(-1, GameState.LevelSelect);
+        }
+
+        /// <summary>重载当前场景：记住「加载哪一关（-1 = 第 1 关 / 不指定）」和「加载后进哪个状态」。</summary>
+        private void LoadLevel(int levelIndex, GameState initialState)
+        {
             Time.timeScale = 1f;
-            s_autoStartOnLoad = false;
+            s_pendingLevelIndex = levelIndex;
+            s_initialState = initialState;
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 
@@ -253,6 +339,22 @@ namespace BadIceCream
 #else
             Application.Quit();
 #endif
+        }
+
+        // ---------- 进度事件 ----------
+
+        /// <summary>把选关需要的快照（关卡名 / 每关最高分 / 已解锁到第几关）发给界面；数组用拷贝，界面可安全持有。</summary>
+        private void PublishLevelProgress()
+        {
+            int count = config.levels.Length;
+            var names = new string[count];
+            var bests = new int[count];
+            for (int i = 0; i < count; i++)
+            {
+                names[i] = config.levels[i].displayName;
+                bests[i] = ProgressRules.LevelBest(_save, i);
+            }
+            _events.Publish(new LevelProgressEvent(names, bests, _save.highestUnlocked));
         }
 
         // ---------- 场景搭建 ----------
@@ -391,21 +493,28 @@ namespace BadIceCream
         {
             if (!IsPlaying) return;
 
-            // L3.3：过关才记入存档（最高分 / 累计通关数），失败不写档
-            bool isNewRecord = false;
+            int levelIndex = CurrentLevelIndex;
+            int levelBest = ProgressRules.LevelBest(_save, levelIndex);
+            bool isNewLevelRecord = false;
+            bool unlockedNext = false;
+            bool hasNext = ProgressRules.HasNextLevel(levelIndex, config.levels.Length);
+            bool allCleared = false;
+
+            // L3.3：过关才记入存档（最高分 / 累计通关数 / 本关最高分 / 解锁下一关），失败不写档
             if (win)
             {
-                _save.clearCount++;
-                if (Score > _save.bestScore)
-                {
-                    _save.bestScore = Score;
-                    isNewRecord = true;
-                }
+                ProgressRules.ApplyWin(_save, levelIndex, Score, config.levels.Length, out isNewLevelRecord, out unlockedNext);
+                levelBest = ProgressRules.LevelBest(_save, levelIndex);
+                allCleared = !hasNext;
+                if (unlockedNext) Debug.Log($"[Level] 解锁新关卡：第 {levelIndex + 2} 关");
                 if (!SaveService.Save(_save)) Debug.LogWarning("[Save] 本局成绩未能写入存档");
+
+                _events.Publish(new SaveDataLoadedEvent(_save.bestScore, _save.clearCount));
+                PublishLevelProgress();
             }
 
             if (!ChangeState(GameState.Result)) return;
-            _events.Publish(new LevelFinishedEvent(win, Score, _save.bestScore, isNewRecord));
+            _events.Publish(new LevelFinishedEvent(win, Score, levelBest, isNewLevelRecord, levelIndex, hasNext, allCleared));
         }
 
         // ---------- 占位资源 ----------

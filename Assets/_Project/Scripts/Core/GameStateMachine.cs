@@ -7,13 +7,14 @@ namespace BadIceCream
     /// 流程状态机（L3.2）：只允许白名单内的迁移，非法迁移返回 false 且不改变当前状态。
     /// 这样「暂停中再暂停」「结算后还能操作」「主菜单直接进暂停」这类错乱在源头就被挡住。
     ///
-    /// 合法迁移：
-    ///   Boot     → MainMenu / Error / Playing（重开时重载场景直接开局）
-    ///   MainMenu → Playing
-    ///   Playing  → Paused / Result
-    ///   Paused   → Playing
-    ///   Result   → （无：重来 / 回主菜单都靠重载场景，新场景重新从 Boot 开始）
-    ///   Error    → （无：只能修配置后重启）
+    /// 合法迁移（功能扩展后：多关推进 + 选关）：
+    ///   Boot       → MainMenu / LevelSelect / Error / Playing（重载场景回选关或直接开局）
+    ///   MainMenu   → LevelSelect
+    ///   LevelSelect→ Playing
+    ///   Playing    → Paused / Result
+    ///   Paused     → Playing
+    ///   Result     → （无：重来 / 下一关 / 回选关 / 回主菜单都靠重载场景，新场景重新从 Boot 开始）
+    ///   Error      → （无：只能修配置后重启）
     /// </summary>
     public sealed class GameStateMachine
     {
@@ -21,8 +22,9 @@ namespace BadIceCream
 
         private static readonly Dictionary<GameState, GameState[]> Allowed = new Dictionary<GameState, GameState[]>
         {
-            { GameState.Boot, new[] { GameState.MainMenu, GameState.Error, GameState.Playing } },
-            { GameState.MainMenu, new[] { GameState.Playing } },
+            { GameState.Boot, new[] { GameState.MainMenu, GameState.LevelSelect, GameState.Error, GameState.Playing } },
+            { GameState.MainMenu, new[] { GameState.LevelSelect } },
+            { GameState.LevelSelect, new[] { GameState.Playing } },
             { GameState.Playing, new[] { GameState.Paused, GameState.Result } },
             { GameState.Paused, new[] { GameState.Playing } },
             { GameState.Result, None },

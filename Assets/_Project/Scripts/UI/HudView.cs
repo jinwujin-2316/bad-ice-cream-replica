@@ -12,6 +12,7 @@ namespace BadIceCream
         private GameObject _root;
         private Text _fruitText;
         private Text _scoreText;
+        private Text _levelText;
 
         /// <param name="runner">用来跑数字弹动协程的 MonoBehaviour（UIRoot）</param>
         public HudView(MonoBehaviour runner)
@@ -42,6 +43,15 @@ namespace BadIceCream
             fruitRt.pivot = new Vector2(0f, 0.5f);
             fruitRt.anchoredPosition = new Vector2(36f, 0f);
 
+            // 功能扩展（多关推进）：顶部正中显示当前关卡名与进度
+            _levelText = UiKit.CreateText("UI_LevelName", bar.transform, "", 34, TextAnchor.MiddleCenter,
+                UiKit.Accent, Vector2.zero, new Vector2(460f, 64f));
+            var levelRt = _levelText.rectTransform;
+            levelRt.anchorMin = new Vector2(0.5f, 0.5f);
+            levelRt.anchorMax = new Vector2(0.5f, 0.5f);
+            levelRt.pivot = new Vector2(0.5f, 0.5f);
+            levelRt.anchoredPosition = Vector2.zero;
+
             _scoreText = UiKit.CreateText("UI_Score", bar.transform, "得分 0", 38, TextAnchor.MiddleRight,
                 UiKit.TextPrimary, Vector2.zero, new Vector2(360f, 64f));
             var scoreRt = _scoreText.rectTransform;
@@ -63,6 +73,12 @@ namespace BadIceCream
         public void Show() => _root.SetActive(true);
 
         public void Hide() => _root.SetActive(false);
+
+        public void SetLevel(string displayName, int levelIndex, int levelCount)
+        {
+            string name = string.IsNullOrEmpty(displayName) ? $"第 {levelIndex + 1} 关" : displayName;
+            _levelText.text = $"{name}  {levelIndex + 1} / {levelCount}";
+        }
 
         public void SetFruitCount(int remaining, int total, bool punch = false)
         {

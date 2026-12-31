@@ -3,7 +3,7 @@
 > 学习用复刻项目：用 Unity 6 + URP 2D 重做 Nitrome 经典小游戏《Bad Ice-Cream》的核心玩法（网格冰面 / 破冰 / 收集水果 / 躲避敌人）。
 > 不含任何原版美术与音频资源，画面全部使用占位图形，仅用于个人学习与作品集展示。
 
-**当前状态**：`L4.2 已达标` → `L4.3 待运行验证`（一页技术复盘 + 性能基准 + 3 层追问已交付；**82 个测试全绿**）
+**当前状态**：`L1.3 – L4.2 已达标` · `L4.3 已交付`（技术复盘 + 性能基准 + 3 层追问）→ **功能扩展 v1：选关 + 多关推进已交付（待运行验证；111 个测试全绿）**
 **仓库地址**：<https://github.com/jinwujin-2316/bad-ice-cream-replica>
 
 | 项 | 内容 |
@@ -41,8 +41,10 @@
 | 移动 | WASD / 方向键 |
 | 暂停 / 继续 | 顶部 `暂停` 按钮 或 `Esc` |
 | 开始游戏 / 退出游戏 | 主菜单按钮（编辑器里点「退出游戏」= 停止 Play） |
+| 选关 | 主菜单「开始游戏」→ 选关界面点已解锁的关卡（未解锁灰显不可点；`Esc` 返回主菜单） |
+| 下一关（过关后） | 结算面板 `下一关` 按钮 或 `N`（最后一关过关显示「全部通关！」） |
 | 重来（结算后） | 结算面板 `重来` 按钮 或 `R` |
-| 返回主菜单 | 暂停面板 / 结算面板的 `返回主菜单` |
+| 返回主菜单 / 选择关卡 | 暂停面板 / 结算面板的 `返回主菜单`；结算面板失败或全部通关时有 `选择关卡` |
 | 破冰 | 朝冰砖方向持续按住（**尚未实现**，排在 L2 之后） |
 | 打印事件流水（调试） | `F1` → Console 输出最近 20 条事件（时间 / 事件 / 载荷 / 发布方法） |
 
@@ -65,7 +67,13 @@
 | L3.3 工程规范达标 | 3 类测试全过 + 存档 + 架构图 + 按功能提交 | [x] 达标 | 用户 Test Runner 全部通过并确认「最高分退出重进不丢」；asmdef 三件套；存档 + 最高分/新纪录；README 含架构图/配置/运行步骤；按功能多次提交 |
 | L4.1 亮点立项 | 选定“关卡可解性验证”并做出最小闭环 | [x] 达标 | 用户菜单实测与批处理一致：`LV_01` 可解 · 26 步 · 321 状态 · 2 ms；`Core/LevelSolver` + Editor 菜单 + 7 例求解器测试 |
 | L4.2 验证闭环 | 假设→实现→模拟→结论，有图表与报告 | [x] 达标 | 用户确认 77 测试全绿；4 关配置；`GenerateReport` 生成 `docs/reports/level-solvability.md` + `level-curve.svg`；PlayMode 自动回放证明实测=理论（26 步/500 分）；两轮模拟调整（补果 + 收紧 par）复算全部合理 |
-| L4.3 深挖撑得住 | 3 层追问不卡壳 + 一页技术复盘 + 第二佐证 | [ ] 待运行验证 | 一页复盘 `docs/tech-review.md`（问题→方案→数据→收获 + 3 层追问速答）；第二佐证 `docs/reports/perf-benchmark.md`（求解器 4 关 ≈0.7 ms/轮、敌人寻路 18 µs/次占步进 0.004% → 否决距离场优化）；`GridPathfinder` 抽出 + 5 例寻路测试；**82 测试全绿**（EditMode 75 / PlayMode 7） |
+| L4.3 深挖撑得住 | 3 层追问不卡壳 + 一页技术复盘 + 第二佐证 | [x] 已交付 | 一页复盘 `docs/tech-review.md`（问题→方案→数据→收获 + 3 层追问速答）；第二佐证 `docs/reports/perf-benchmark.md`（求解器 4 关 ≈0.7 ms/轮、敌人寻路 18 µs/次占步进 0.004% → 否决距离场优化）；`GridPathfinder` 抽出 + 5 例寻路测试；3 层追问需本人合上文档试答 |
+
+**功能扩展记录（评级之外的产品化增量，朝 L5.1 完整产品外壳走）**
+
+| 功能 | 硬指标（验收口径） | 状态 | 证据 |
+| --- | --- | --- | --- |
+| 选关 + 多关推进（v1） | 选关界面列出全部关卡（已解锁可点 / 未解锁灰显）；过关解锁下一关并存档；结算可「下一关」；最后一关通关显示「全部通关！」；旧存档 v1 自动迁移不丢最高分 | [ ] 待运行验证 | 状态机新增 `LevelSelect`；`Core/ProgressRules`（解锁/每关最高分/ApplyWin 纯函数）；`SaveData v2`（`highestUnlocked` + `levelBestScores`）+ `SaveService` v1→v2 迁移；`UI/LevelSelectView`；**111 测试全绿**（EditMode 99 / PlayMode 12） |
 
 **定级记录**
 
@@ -89,6 +97,8 @@
 | 2026-12-31 | L4.2 待验证 | 4 关；回放测试实测=理论；报告+SVG；两轮模拟调整（par 收紧、关卡补果）；77 测试全绿 | 用户看一眼报告/测试全绿即达标 |
 | 2026-12-31 | **L4.2 达标** | 用户确认 77 测试全绿（Console 的 1 红 2 黄为测试预期日志，已核查说明） | 进入 L4.3：技术复盘 + 第二佐证 + 3 层追问 |
 | 2026-12-31 | L4.3 待验证 | `tech-review.md` + `perf-benchmark.md` + `GridPathfinder` 抽出；82 测试全绿（EditMode 75 / PlayMode 7） | 用户过目复盘 / 试答 3 层追问 |
+| 2026-12-31 | **L4.3 已交付 · 进入功能扩展** | 复盘/基准/寻路测试交付并推送；用户随后转入功能扩展（未单独反馈 L4.3 自测） | 功能扩展 v1：选关 + 多关推进（不改变 L1–L4 评级；朝 L5.1 产品化外壳累积） |
+| 2026-12-31 | 功能扩展 v1 待运行验证 | 状态机加 `LevelSelect`、进度规则 `ProgressRules`、存档 v2 + v1 迁移、选关界面、HUD 关卡名、结算「下一关/全部通关」；**111 测试全绿**（EditMode 99 / PlayMode 12） | 用户 Play 走一遍 选关→过关→下一关→存档重进 |
 
 ---
 
@@ -108,7 +118,7 @@
 
 ### 测试
 
-`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（现有 74 个用例全部通过，详见第 7 节；命令行跑法也在第 7 节）
+`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（现有 111 个用例全部通过，详见第 7 节；命令行跑法也在第 7 节）
 
 ### 打包
 
@@ -136,12 +146,12 @@ Assets/
   _Project/                 # 全部自研内容，与模板/第三方隔离
     Scenes/                 # Boot.unity（唯一常驻场景），UI 面板用 Prefab 切状态
     Scripts/
-      Core/                 # GameStateMachine、GameEventBus、GameEvents、ServiceLocator
+      Core/                 # GameStateMachine、GameEventBus、GameEvents、ProgressRules、ScoreRules、LevelSolver、GridPathfinder
       Config/               # SO_GameConfig、SO_LevelConfig、LevelValidator
       Gameplay/             # LevelGrid、PlayerController、IceBlock、Fruit、EnemyAI、LevelController
-      UI/                   # MainMenuView、HudView、PauseView、ResultView
+      UI/                   # MainMenuView、LevelSelectView、HudView、PauseView、ResultView、ErrorView、UiKit
       Save/                 # SaveService、SaveData
-    Config/                 # *.asset 配置资产（关卡表、全局数值）
+    Config/                 # *.asset 配置资产（关卡表、全局数值）；Assets/_Project/Config/（非 Scripts）
     Prefabs/                # PF_ 前缀
     Art/                    # 占位图形（T_ / M_ 前缀），后续可整体替换
     Settings/               # URP / Input 资产
@@ -159,13 +169,13 @@ DEVLOG.md                   # 开发日志（按迭代追加）
 **当前实际情况**（2026-12-31）：
 - `Assets/_Project/Scenes/Boot.unity`（Build Settings 唯一场景）：`Main Camera`（正交，Euler X=60°，Size 5，实色背景）、`Ground`（Plane 19×13.5 单位，`M_Ground` 材质）、`Directional Light`、`Global Volume`、`Game`（挂 `LevelController`，运行时生成棋盘与实体）
 - `Assets/_Project/Scripts/Gameplay/`：`LevelGrid`（纯 C# 地图解析/坐标换算/可通行判断）、`LevelController`（校验配置 → 按 `SO_LevelConfig.grid` 用占位方块生成地板/冰墙/冰块 → 生成并管理实体 → 流程交由 `GameStateMachine`，对外只发事件、只订阅请求，不引用界面）、`PlayerController`（WASD/方向键网格移动）、`Fruit`（占位球体 + 悬浮动画）、`EnemyAI`（按间隔用 BFS 最短路朝玩家走一格）
-- `Assets/_Project/Scripts/Core/`：`GameEvents`（强类型事件结构 + `GameState` / `GameRequestType`）、`GameEventBus`（订阅/发布 + 最近 50 条事件流水，`DumpRecentTrace`）、`GameStateMachine`（状态白名单迁移）、`ScoreRules`（得分纯函数，便于单测）、`LevelSolver`（L4 关卡可解性 BFS 求解器：最少步数 / 状态数 / 耗时 / 路线）、`GridPathfinder`（L4.3 从 EnemyAI 抽出的 BFS 寻路，供敌人与性能基准共用）
+- `Assets/_Project/Scripts/Core/`：`GameEvents`（强类型事件结构 + `GameState`（含 `LevelSelect`）/ `GameRequestType`（含 `StartLevel` / `NextLevel` / `BackToLevelSelect`））、`GameEventBus`（订阅/发布 + 最近 50 条事件流水，`DumpRecentTrace`）、`GameStateMachine`（状态白名单迁移）、`ScoreRules`（得分纯函数，便于单测）、`ProgressRules`（多关推进纯函数：解锁 / 每关最高分 / 过关记账）、`LevelSolver`（L4 关卡可解性 BFS 求解器：最少步数 / 状态数 / 耗时 / 路线）、`GridPathfinder`（L4.3 从 EnemyAI 抽出的 BFS 寻路，供敌人与性能基准共用）
 - `Assets/_Project/Editor/`：`LevelSolverMenu`（菜单 `Tools > Bad Ice-Cream > 关卡可解性校验` / `生成关卡可解性报告`；批处理 `BadIceCream.EditorTools.LevelSolverMenu.GenerateReport` / `RunAllLevels`）、`PerfBenchmark`（菜单 `性能基准（求解器 + 敌人寻路）`；批处理 `BadIceCream.EditorTools.PerfBenchmark.RunBenchmark`；写 `docs/reports/perf-benchmark.md`）
-- `Assets/_Project/Scripts/Save/`：`SaveData`（version / bestScore / clearCount）、`SaveService`（`persistentDataPath/save.json` 读写；缺失/损坏/旧版本回退默认值并打 Warning；`OverridePath` 供测试）
+- `Assets/_Project/Scripts/Save/`：`SaveData`（v2：version / bestScore / clearCount / highestUnlocked / levelBestScores）、`SaveService`（`persistentDataPath/save.json` 读写；v1→v2 自动迁移；无法识别的版本/损坏文件回退默认值并打 Warning；`OverridePath` 供测试）
 - 程序集：`Scripts/Game.Runtime.asmdef`、`Tests/EditMode/Game.Tests.EditMode.asmdef`、`Tests/PlayMode/Game.Tests.PlayMode.asmdef`
-- `Assets/_Project/Tests/`：`EditMode/` 8 个测试类 75 例（数值 / 校验 / 状态机 / 事件总线 / 网格 / 存档 / 关卡求解 / 敌人寻路），`PlayMode/` 2 个测试类 7 例（`BootFlowTests` 5 例：主菜单→开始→暂停/继续→过关写档→重来重置→被抓→返回主菜单；`SolverReplayTests` 2 例：最优路线真实回放=理论步数、配置关卡全可解）
+- `Assets/_Project/Tests/`：`EditMode/` 9 个测试类 99 例（数值 / 校验 / 状态机 / 事件总线 / 网格 / 存档 / 关卡求解 / 敌人寻路 / 多关推进 `ProgressRulesTests`），`PlayMode/` 2 个测试类 12 例（`BootFlowTests` 10 例：主菜单→选关→开始→暂停/继续→过关写档与解锁→重来重置→下一关→最后一关全部通关→锁定关拒绝→被抓→回主菜单/回选关；`SolverReplayTests` 2 例：最优路线真实回放=理论步数、配置关卡全可解）
 - `docs/`：`ROADMAP.md`、`tech-review.md`（L4 一页技术复盘 + 3 层追问速答）、`reports/level-solvability.md`、`reports/level-curve.svg`、`reports/perf-benchmark.md`、`media/demo-60s.mp4`
-- `Assets/_Project/Scripts/UI/`：`UiKit`（统一配色/字号/锚点 + 文本、按钮、卡片工厂）、`UIRoot`（建 Canvas/EventSystem、持有四个视图、**订阅事件切界面、把按钮点击翻成 `GameRequestEvent`**，不认识 `LevelController`）、`MainMenuView`（开始游戏/退出/历史最高分）、`HudView`（顶部条：剩余水果 / 得分 / 暂停按钮）、`PauseView`（继续/重新开始/返回主菜单）、`ResultView`（过关/被抓结算 + 最高分/新纪录 + 重来）、`ErrorView`（配置校验失败面板）
+- `Assets/_Project/Scripts/UI/`：`UiKit`（统一配色/字号/锚点 + 文本、按钮、卡片工厂）、`UIRoot`（建 Canvas/EventSystem、持有五个视图、**订阅事件切界面、把按钮点击翻成 `GameRequestEvent`**，不认识 `LevelController`）、`MainMenuView`（开始游戏/退出/历史最高分+通关进度）、`LevelSelectView`（选关：已解锁可点、未解锁灰显、显示每关最高分与已通关数）、`HudView`（顶部条：剩余水果 / 关卡名与进度 / 得分 / 暂停按钮）、`PauseView`（继续/重新开始/返回主菜单）、`ResultView`（过关/被抓住/全部通关标题 + 得分/本关最高分 + 下一关/重来/选择关卡/返回主菜单）、`ErrorView`（配置校验失败面板）
 - `Assets/_Project/Scripts/Config/`：`SO_GameConfig`（全局数值 + 关卡表）、`SO_LevelConfig`（单关字符地图）、`LevelValidator`（L3.1 校验：坏配置给出关卡 ID + 行列 + 原因的报错）
 - `Assets/_Project/Config/`：`SO_GameConfig.asset`、`LV_01.asset` ~ `LV_04.asset`（4 关；改数值/关卡只改这里）
 - 尚未创建：Prefabs（占位实体仍由代码生成）；`Assets/Scenes/SampleScene.unity` 为模板遗留，未加入构建
@@ -176,19 +186,21 @@ DEVLOG.md                   # 开发日志（按迭代追加）
 
 ### 5.1 流程状态机（`GameStateMachine`）
 
-状态：`Boot / MainMenu / Playing / Paused / Result / Error`。**只允许白名单内的迁移**，非法迁移（如 暂停中再暂停、结算后再操作）返回 `false` 并记一条警告，不会把状态搞乱。
+状态：`Boot / MainMenu / LevelSelect / Playing / Paused / Result / Error`。**只允许白名单内的迁移**，非法迁移（如 暂停中再暂停、结算后再操作、主菜单绕过选关直接开局）返回 `false` 并记一条警告，不会把状态搞乱。
 
 ```mermaid
 stateDiagram-v2
     [*] --> Boot
     Boot --> MainMenu: 配置校验通过
     Boot --> Error: 校验失败（错误面板）
-    Boot --> Playing: 重开（重载场景后直接开局）
-    MainMenu --> Playing: 开始游戏（请求）
+    Boot --> LevelSelect: 回选关（重载场景，功能扩展）
+    Boot --> Playing: 重开 / 下一关 / 选关开局（重载场景后直接开局）
+    MainMenu --> LevelSelect: 开始游戏（请求）
+    LevelSelect --> Playing: 点已解锁的关卡（StartLevel）
     Playing --> Paused: Esc / 暂停按钮
     Paused --> Playing: 继续 / Esc
     Playing --> Result: 水果清空 / 被敌人抓到
-    Result --> [*]: 重来 / 回主菜单 = 重载场景 → 新 Boot
+    Result --> [*]: 下一关 / 重来 / 回选关 / 回主菜单 = 重载场景 → 新 Boot
     Error --> [*]
 ```
 
@@ -198,7 +210,7 @@ stateDiagram-v2
 flowchart LR
     subgraph 输入与表现层
         In[键盘输入]
-        UI[UIRoot + 4 个 View]
+        UI[UIRoot + 5 个 View（含选关）]
     end
     subgraph 流程与逻辑层
         LC[LevelController]
@@ -216,9 +228,9 @@ flowchart LR
     PL -- "OnPlayerEnteredCell" --> LC
     EN -- "OnEnemyEnteredCell" --> LC
     LC -- 白名单迁移 --> SM
-    LC -- "发布 StateChanged / ScoreChanged / FruitCountChanged / LevelFinished / ConfigValidationFailed" --> EB
+    LC -- "发布 StateChanged / LevelStarted / LevelProgress / ScoreChanged / FruitCountChanged / LevelFinished / ConfigValidationFailed" --> EB
     EB --> UI
-    UI -- "发布 GameRequestEvent（开始/暂停/继续/重来/回主菜单/退出）" --> EB
+    UI -- "发布 GameRequestEvent（开始/选关/暂停/继续/下一关/重来/回选关/回主菜单/退出）" --> EB
     EB -- "订阅 Request" --> LC
     Cfg --> LC
     Cfg --> PL
@@ -228,7 +240,7 @@ flowchart LR
 **分工原则**
 
 - `LevelController` 是唯一改战斗数据（剩余水果、得分、状态）的地方；`Time.timeScale` 与玩家输入开关由它的 `ApplyStateSideEffects()` 统一管
-- 界面（`UIRoot` + 4 个 View）**不认识 `LevelController`、不读战斗数据**：按钮只发 `GameRequestEvent`；显示全靠订阅事件——`GameStateChangedEvent` 切界面，`ScoreChangedEvent` / `FruitCountChangedEvent` 刷 HUD，`LevelFinishedEvent` 弹结算，`ConfigValidationFailedEvent` 弹错误面板
+- 界面（`UIRoot` + 5 个 View）**不认识 `LevelController`、不读战斗数据**：按钮只发 `GameRequestEvent`；显示全靠订阅事件——`GameStateChangedEvent` 切界面，`LevelStartedEvent` 设 HUD 关卡名，`LevelProgressEvent` 刷新选关与主菜单进度，`ScoreChangedEvent` / `FruitCountChangedEvent` 刷 HUD，`LevelFinishedEvent` 弹结算，`ConfigValidationFailedEvent` 弹错误面板
 - 事件总线是**实例**（不 static，随场景销毁），事件是强类型 `struct`；每次 `Publish` 记一条流水（时间 + 事件名 + 载荷 + `[CallerMemberName]` 发布方法名），保留最近 50 条；**按 `F1` 打印最近 20 条** → 回答“事件总线怎么定位谁发的事件”
 - 订阅方在 `OnDestroy` 退订（`UIRoot`、`LevelController` 都已做），重载场景后不会重复触发
 
@@ -238,7 +250,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | 单场景 vs 多场景 | 单 `Boot` 场景 + 状态机 + 代码构建的 UI 视图 | 切状态零加载、状态集中可控 | 界面显隐与生命周期要自己管，不能在 Scene 里拖控件 |
 | 配置用 SO 还是 CSV/JSON | `ScriptableObject` | 类型安全、Inspector 直接改、无需写解析器、带 `LevelValidator` 校验 | 不能热更；批量编辑多了再补 CSV 导入层 |
-| 重来 / 回主菜单 为什么重载场景 | `SceneManager.LoadScene` + `s_autoStartOnLoad` 静态标记 | 所有状态彻底重置，不用处理残留订阅 / 计时 / 实体 | 有一次加载停顿（几十 ms）；后续做多关时再改成不重载的快速重置 |
+| 重来 / 下一关 / 回选关 / 回主菜单 为什么重载场景 | `SceneManager.LoadScene` + 静态意图（`s_pendingLevelIndex` / `s_initialState`） | 所有状态彻底重置，不用处理残留订阅 / 计时 / 实体；选关界面点「当前已加载的关卡」则不重载直接开局 | 切关有一次加载停顿（几十 ms）；后续可改成原地重建棋盘 |
 | 敌人寻路（现状） | 每个敌人每次步进各跑一次 BFS（13×9 网格，开销可忽略） | 实现最简单、必然绕开墙 | 敌人多时重复计算；L4 再优化为「玩家 BFS 距离场」 |
 | 事件总线是否难调试 | 保留总线 + 强类型事件 + 流水日志（F1）+ CallerMemberName 来源 | 解耦收益大于调试成本 | 订阅/退订必须成对；事件多了要克制，避免“到处都在发事件” |
 | 双人模式 | 放到 L4 之后的可选扩展 | 不阻塞主线达标 | 输入与相机需要再抽象一层 |
@@ -258,7 +270,7 @@ flowchart LR
 | `enemyMoveDuration` | 敌人走一格耗时（秒） | 0.22 | > 0 且 ≤ `enemyStepInterval` |
 | `scorePerFruit` | 每吃 1 个水果得分 | 100 | ≥ 0 |
 | `clearBonus` | 过关奖励分 | 200 | ≥ 0 |
-| `levels` | 关卡资产数组 `SO_LevelConfig[]` | `[LV_01]` | 至少 1 个、元素非空、`levelId` 不重复 |
+| `levels` | 关卡资产数组 `SO_LevelConfig[]` | `[LV_01, LV_02, LV_03, LV_04]` | 至少 1 个、元素非空、`levelId` 不重复 |
 
 ### 6.2 `SO_LevelConfig`（关卡）
 
@@ -292,18 +304,19 @@ flowchart LR
 - 编辑器：`Window > General > Test Runner` → EditMode / PlayMode → `Run All`
 - 命令行：`Unity.exe -batchmode -runTests -testPlatform EditMode -projectPath <项目目录> -testResults Logs/editmode-results.xml`（PlayMode 把 `EditMode` 换成 `PlayMode`，建议去掉 `-nographics`）
 
-**当前 82 个用例全部通过**（2026-12-31 批处理实测：EditMode 75/75，PlayMode 7/7）
+**当前 111 个用例全部通过**（2026-12-31 批处理实测：EditMode 99/99，PlayMode 12/12）
 
 | 测试类 | 类型 | 覆盖内容 | 用例数 |
 | --- | --- | --- | --- |
 | `ScoreRulesTests` | 核心数值 | 吃果得分读配置、过关总分公式（3 果=500、0 果=200、线性缩放） | 4 |
 | `LevelValidatorTests` | 边界条件 | 合法配置放行；空配置 / 短行 / 缺 P / 双 P / 边界非墙 / 非法字符（带行列定位）/ 无水果 / 无敌人 / 空 grid / 时长约束 / 负分 / 空关卡表 / 空引用 / 重复 levelId | 15 |
-| `GameStateMachineTests` | 状态切换 | 7 条合法迁移成功；15 条非法迁移被拒且状态不变；完整通关路径；Result 无出口 | 25 |
+| `GameStateMachineTests` | 状态切换 | 9 条合法迁移成功（含 MainMenu→LevelSelect、LevelSelect→Playing）；24 条非法迁移被拒且状态不变（含 MainMenu→Playing 被禁、Result→LevelSelect 被禁）；完整通关路径；Result 无出口 | 36 |
 | `GameEventBusTests` | 事件总线 | 发布送达、退订生效、多订阅者、无订阅者不抛、异常订阅者隔离、流水含事件/载荷/发布方法、流水容量裁剪 | 7 |
 | `LevelGridTests` | 边界条件 | 地图解析（尺寸/出生点/水果/敌人）、可通行规则（墙/冰砖/越界）、格子↔世界坐标、坏地图抛异常 | 4 |
-| `SaveServiceTests` | 存档 | 缺档默认值、读写往返、覆盖写、旧版本忽略、损坏 JSON 回退、负值钳制、空数据保护 | 7 |
+| `SaveServiceTests` | 存档 | 缺档默认值、读写往返（含多关进度字段）、覆盖写、**v1→v2 迁移保留最高分/通关次数**、旧版本忽略、损坏 JSON 回退、负值钳制（含进度字段）、空数据保护、写出的 JSON 含当前版本与进度字段 | 13 |
+| `ProgressRulesTests` | 多关推进（功能扩展） | 修整对齐/裁剪/越界钳制、新档只解锁第 1 关、首通记录+解锁下一关、低分不算新纪录但计通关、高分刷新全局与本关纪录、最后一关不越界解锁、`HasNextLevel` 边界、空存档安全 | 10 |
 | `LevelSolverTests` | 关卡可解性（L4） | 两水果最少 6 步且路线逐步合法、同输入结果确定、不可解上报、状态上限如实上报、路过水果自动收集、冰砖视为墙、非法输入说明、**配置里的全部关卡可解** | 8 |
-| `BootFlowTests` | 对局流程（PlayMode） | 启动进主菜单；开始/暂停/继续（含暂停中重复暂停）；吃完水果过关 + 写档 + 重来重置；被抓结算不写档；返回主菜单 | 5 |
+| `BootFlowTests` | 对局流程（PlayMode） | 启动进主菜单；开始游戏进选关→点第 1 关开局；暂停/继续（含暂停中重复暂停）；吃完水果过关写档（含 `highestUnlocked` / 本关最高分）+ 重来重置；**过关→下一关加载第 2 关**；**最后一关过关标记「全部通关」且下一关不重载**；锁定/越界关卡被拒绝；被抓不写档；返回主菜单 / 回选关 | 10 |
 | `SolverReplayTests` | 验证闭环（PlayMode） | 求解器最优路线交给真实 `PlayerController.TryStep` 逐格执行（无敌人）：**实测步数 = 理论 26 步、得分 = 满分**；配置里全部关卡可解 | 2 |
 | `GridPathfinderTests` | 敌人寻路（L4.3） | 直走走廊、横墙绕行、不可达返回 null、同格/墙体/空网格返回 null、真实关卡上第一步让曼哈顿距离严格减小 | 5 |
 
@@ -314,10 +327,10 @@ flowchart LR
 ## 8. 存档
 
 - 位置：`Application.persistentDataPath/save.json`（JSON 文本，人可读）。PlayMode/EditMode 测试用 `SaveService.OverridePath` 指向临时文件，不碰真实存档
-- 字段：`version`（结构版本，当前 1）、`bestScore`（历史最高单局得分）、`clearCount`（累计通关次数）
-- 写入时机：**过关时**（`FinishLevel(true)`）；失败不写档
-- 读取时机：`LevelController.Awake()` 读档后发 `SaveDataLoadedEvent` → 主菜单显示「历史最高分」；结算界面显示「历史最高分」或高亮「新纪录！」
-- 容错：文件不存在 / JSON 损坏 / 版本不一致 → 回退默认值并打 `[Save]` Warning；负值钳制为 0；写档失败只警告不阻断流程
+- 字段（**v2，功能扩展**）：`version`（当前 2）、`bestScore`（历史最高单局得分）、`clearCount`（累计通关次数）、`highestUnlocked`（已解锁的最高关卡下标，0 起）、`levelBestScores`（每关最高分，下标对应 `SO_GameConfig.levels`，0 = 未通关）
+- 写入时机：**过关时**（`FinishLevel(true)` 调用 `ProgressRules.ApplyWin` 后写档）；失败不写档
+- 读取时机：`LevelController.Awake()` 读档 → `ProgressRules.Normalize` 修整（数组对齐关卡数、负值归零、解锁下标钳制）→ 发 `SaveDataLoadedEvent`（主菜单最高分/通关数）与 `LevelProgressEvent`（选关列表：关卡名/每关最高分/已解锁到第几关）；过关写档后同样再发一次
+- 容错与迁移：**v1 旧档自动迁移到 v2**（保留 `bestScore`/`clearCount`，解锁从第 1 关重新开始，不丢最高分）；无法识别的版本 / JSON 损坏 / 文件不存在 → 回退默认值并打 `[Save]` Warning；负值钳制为 0；写档失败只警告不阻断流程
 
 ---
 
@@ -382,9 +395,9 @@ flowchart LR
 
 ## 11. 已知问题
 
-- [ ] 仅 1 关、无选关；被抓一次即失败（无命数）；冰砖不可破坏；只能捡水果，没有破冰操作
+- [ ] 被抓一次即失败（无命数）；冰砖不可破坏；只能捡水果，没有破冰操作
 - [ ] 关卡可解性求解器目前不建模敌人与破冰（输出为理论下界）；破冰机制、敌人建模在后续版本再做
-- [ ] 存档只记录最高分 / 通关次数（没有设置项、选关解锁）；仅 1 关
+- [ ] 存档只记录最高分 / 通关次数 / 每关最高分 / 解锁进度（没有设置项）；选关界面用固定 2 列/3 列布局，关卡超过 6 个需要调整布局
 - [ ] 界面全部用代码构建（无 Prefab），HUD 字体动态取系统字体（换到无中文字体的机器会变方块）
 - [ ] 美术全部为占位图形，手感（移动/破冰节奏）尚未调
 
