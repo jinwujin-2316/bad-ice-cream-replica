@@ -34,5 +34,11 @@ namespace BadIceCream
         {
             _patrol.Reset();
         }
+
+        public void Tick(float deltaTime) { }
+
+        public float StepIntervalOverride => 0f;
+
+        public float MoveDurationOverride => 0f;
     }
 }

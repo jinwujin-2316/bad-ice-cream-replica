@@ -270,5 +270,17 @@ namespace BadIceCream.Tests
             };
             AssertHasError(LevelValidator.Validate(_config), "与其它 enemySpawns 重复");
         }
+
+        [Test]
+        public void EnemyConfig_ChargeParams_Reports()
+        {
+            _enemy.chargeCells = 0;
+            _enemy.chargeStepDuration = -0.1f;
+            _enemy.chargeCooldown = -1f;
+            var errors = LevelValidator.Validate(_config);
+            AssertHasError(errors, "chargeCells 必须 ≥ 1");
+            AssertHasError(errors, "chargeStepDuration 不能为负");
+            AssertHasError(errors, "chargeCooldown 不能为负");
+        }
     }
 }

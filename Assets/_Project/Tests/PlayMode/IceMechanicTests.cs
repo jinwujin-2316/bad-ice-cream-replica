@@ -172,5 +172,68 @@ namespace BadIceCream.Tests
             lc.OnIceActionInput();
             Assert.AreEqual(before, lc.IceBlockCount, "冷却结束后再按应破坏面前整路冰（刚造的整排）");
         }
+
+        [UnityTest]
+        public IEnumerator BuildAndBreak_AreStaggeredFromPlayerOutward_AtPointOneSecondPerBlock()
+        {
+            var lc = LevelController.Instance;
+            EnterLevel(lc, 0);
+
+            // 选一个能造出最长冰墙的方向（至少 2 格，才能验证从玩家向外的节奏）
+            Vector2Int bestDir = Vector2Int.zero;
+            IceActionResult bestPlan = IceActionResult.Empty;
+            foreach (Vector2Int d in Dirs)
+            {
+                IceActionResult plan = IceRules.Resolve(lc.Grid, lc.Player.Cell, d, cell => IsOccupied(lc, cell));
+                if (plan.Type == IceActionType.Build && plan.Cells.Count > bestPlan.Cells.Count)
+                {
+                    bestDir = d;
+                    bestPlan = plan;
+                }
+            }
+            Assert.GreaterOrEqual(bestPlan.Cells.Count, 2, "需要一条至少 2 格的造冰方向来验证逐格节奏");
+            Assert.AreEqual(0.1f, LevelController.IceStaggerSeconds, 1e-4f, "逐格节奏应为 0.1 秒/块");
+
+            int mapIce = lc.Grid.IceCells.Count; // 地图初始 'B' 冰块数
+
+            // 生成：逻辑冰层立即可通行判定生效，动画上第 i 格延迟 i × 0.1s 弹出
+            IceActionResult built = lc.UseIceAction(lc.Player.Cell, bestDir);
+            Assert.AreEqual(IceActionType.Build, built.Type);
+
+            var blocksByCell = new Dictionary<Vector2Int, IceBlock>();
+            foreach (IceBlock b in UnityEngine.Object.FindObjectsByType<IceBlock>(FindObjectsSortMode.None))
+                if (!blocksByCell.ContainsKey(b.Cell)) blocksByCell[b.Cell] = b;
+
+            for (int i = 0; i < built.Cells.Count; i++)
+            {
+                Assert.IsTrue(blocksByCell.TryGetValue(built.Cells[i], out IceBlock block), $"第 {i} 格应有 IceBlock 实体");
+                Assert.AreEqual(i * LevelController.IceStaggerSeconds, block.AppearDelay, 1e-4f,
+                    $"第 {i} 格生成延迟应为 {i} × 0.1s（从玩家位置向外逐格）");
+                Assert.IsFalse(block.IsDisappearing);
+            }
+
+            // 破坏：逻辑立即解除；实体进入消失动画，延迟同样从玩家向外逐格 0.1s
+            IceActionResult broken = lc.UseIceAction(lc.Player.Cell, bestDir);
+            Assert.AreEqual(IceActionType.Break, broken.Type);
+            CollectionAssert.AreEqual(built.Cells, broken.Cells);
+
+            var dyingByCell = new Dictionary<Vector2Int, IceBlock>();
+            foreach (IceBlock b in UnityEngine.Object.FindObjectsByType<IceBlock>(FindObjectsSortMode.None))
+                if (!dyingByCell.ContainsKey(b.Cell)) dyingByCell[b.Cell] = b;
+
+            for (int i = 0; i < broken.Cells.Count; i++)
+            {
+                Assert.IsTrue(dyingByCell.TryGetValue(broken.Cells[i], out IceBlock block), $"第 {i} 格应有消失中的冰块实体");
+                Assert.IsTrue(block.IsDisappearing, $"第 {i} 格冰块应正在播放消失动画而不是瞬间消失");
+                Assert.AreEqual(i * LevelController.IceStaggerSeconds, block.DisappearDelay, 1e-4f,
+                    $"第 {i} 格破坏延迟应为 {i} × 0.1s");
+                Assert.IsFalse(lc.Grid.IsIce(broken.Cells[i]), "逻辑冰层应立即解除（不等动画）");
+            }
+
+            // 等逐格消失动画全部播完：被破坏的冰块对象应全部销毁，只剩地图初始冰块
+            yield return new WaitForSeconds(LevelController.IceStaggerSeconds * broken.Cells.Count + IceBlock.DisappearDuration + 0.2f);
+            var remaining = UnityEngine.Object.FindObjectsByType<IceBlock>(FindObjectsSortMode.None);
+            Assert.AreEqual(mapIce, remaining.Length, "动画结束后被破坏的冰块对象应全部销毁");
+        }
     }
 }

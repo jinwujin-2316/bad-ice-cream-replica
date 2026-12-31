@@ -926,3 +926,49 @@
   4. 第 3、4 关混放（LV_03 巡逻者+哨兵；LV_04 哨兵）；Console 出现 `[Enemy] 范围追击者：追击中` 等状态切换日志
   5. 改 `SO_EnemyConfig`（如 `EN_Sentry.viewRange` 改 3 或 `aggroRange` 改 20）→ 再 Play 行为随之变化（配置驱动生效）；故意把 `defaultEnemy` 置空或 `enemySpawns` 放到水果格 → 出现「配置校验失败」面板
   6. 原流程回归：选关/过关/暂停/重来/被抓/下一关/空格冰技能正常，Console 无红色报错
+
+---
+
+## 2027-01-01 · [功能扩展 v5 待运行验证] 哨兵四向视野 + 2 格快速冲锋 + 冷却；冰墙逐格生成/破坏（0.1s/块）
+
+**需求**
+1. 哨兵不止面前：前后左右都会冲锋；快速冲锋 2 格后技能冷却；
+2. 优化生成冰与破坏冰的表现：都从玩家开始向前、稍快速度逐格生成/消失，不是一下子全部出现/消失（补充：0.1 秒一块冰）。
+
+**提交**：`feat: 功能扩展 v5——哨兵四向冲锋与冷却、冰墙逐格动画（0.1s/块）`
+
+### 一、哨兵机制（`SentryBrain` 重写 + Brain 接口扩展）
+- **四向视野**：玩家与哨兵在同一行或同一列（前/后/左/右任一方向）、距离 ≤ `viewRange`（0 = 不限）、中间无墙/无冰（水果/敌人不挡视线）→ 触发冲锋（不再要求是巡逻朝向）
+- **快速冲锋**：一次冲锋连续快速移动 `chargeCells = 2` 格，每格的补间与间隔都用 `chargeStepDuration = 0.08s`（平时是 0.5+0.2 → 明显更快）；冲锋中追不到（BFS 无解）会中断
+- **技能冷却**：冲锋结束（走满 2 格或中断）后进入 `chargeCooldown = 2.5s` 冷却；冷却期间**不能再次冲锋，只能照常巡逻**；冷却结束（`Tick` 计时）后若再次看见玩家可重新发动
+- **接口改动**：`IEnemyBrain` 增加 `Tick(deltaTime)`（纯时间状态：冷却）、`StepIntervalOverride` / `MoveDurationOverride`（Brain 可对本次决策改写节奏，返回 0 用默认）；`EnemyAI` 每帧 tick Brain、每次决策后读取覆盖值并用于本次补间/等待；`ChaserBrain` / `PatrollerBrain` 返回 0（行为不变）
+- **配置**：`SO_EnemyConfig` 加 `chargeCells / chargeStepDuration / chargeCooldown`；三份 EN 资产同步写入（默认 2 / 0.08 / 2.5）；校验器加 `chargeCells ≥ 1`、两项 ≥ 0
+- 状态日志：`[Enemy] 哨兵：发现玩家 · 快速冲锋` / `技能冷却 · 巡逻` / `巡逻中 · 左右`
+
+### 二、冰墙逐格动画（`IceBlock` + `LevelController`）
+- `LevelController.IceStaggerSeconds = 0.1f`（0.1 秒一块冰）
+- **生成**：`SpawnIceBlock(cell, appearDelay)`，从玩家身边第一格起第 i 格延迟 `i × 0.1s`；`IceBlock` 等待延迟期间缩到 1%（几乎不可见），延迟到点后用 `AppearDuration = 0.15s` 弹出到原大小
+- **破坏**：`DestroyIceBlock(cell, disappearDelay)` 先**立刻**从 `_iceBlocks` 与 `Grid` 冰层移除（逻辑即时生效，不等动画）；实体调用 `BeginDisappear(delay)`：等 `i × 0.1s` 后用 `DisappearDuration = 0.12s` 收缩到 0 再销毁自己
+- 顺序：Build 与 Break 的 `result.Cells` 本身就是从玩家向外排列，直接按索引给延迟，无需额外排序
+- 保留逻辑即时、动画纯表现的划分：避免「冰还没出现就能穿过去」或「冰已经碎了还挡路」的规则漏洞；播放动画时暂停（timeScale=0）会跟着冻结
+
+### 三、关键决定与取舍
+- **节奏改写放接口而不是让 EnemyAI 特判 Sentry**：`StepIntervalOverride/MoveDurationOverride` 是通用能力（以后「加速敌人/被冰减速敌人」也能用），外壳保持不认识具体 Brain 类型
+- **冷却计时放 Brain + Tick**：冷却本质是时间状态，EnemyAI 每帧喂 deltaTime 让 Brain 自己管；纯逻辑测试里手动 `Tick(2.6f)` 即可验证，不用等真实时间
+- **哨兵四向看「同排/同列」而非朝向**：实现简单、规则清晰、可单测；代价是不是真正的拐角/扇形视野（已写进已知问题）
+- **逐格用固定延迟递增而不是协程逐块**：每块自己有等待计时器，互不依赖、暂停/重载不用清协程；逻辑层秒生效，表现层逐格播
+
+### 四、验证
+- [x] Roslyn 编译 exit 0
+- [x] `EnemyBrainTests` 重写 11 例：四向前/后/左/右任一方向看见玩家均触发冲锋且节奏改为 0.08s；冲锋 2 格 → 进入冷却（巡逻、节奏回默认）→ `Tick(2.6s)` 后可再次冲锋；超距不冲；冰挡视线不冲；冲锋中被封路中断并进入冷却；范围追击/纯巡逻/工厂断言不变
+- [x] 校验器 +1 例（27）：chargeCells/chargeStepDuration/chargeCooldown 非法值报错
+- [x] PlayMode `IceMechanicTests` +1 例（4）：`IceStaggerSeconds == 0.1`；生成第 i 格 `AppearDelay == i×0.1s`；破坏第 i 格 `DisappearDelay == i×0.1s` 且逻辑立即解除；动画播完后被破坏的实体全部销毁只剩地图初始冰
+- [x] 批处理实测：**EditMode 142/142、PlayMode 18/18（合计 160）全部通过**
+- **踩坑（值得记）**：`Mathf.Sign(0f)` 在 Unity 里返回 **1** 而不是 0，最初用它算四向视线的方向得到 `(1,1)` 斜向步进，导致哨兵永远看不见同排玩家（测试全红）；改成显式三元判断正负后通过。以后做方向/符号判断别直接用 `Mathf.Sign`
+- [ ] **待用户手动验收**：
+  1. 进第 2 关（或带哨兵的关）：站在哨兵的**前/后/左/右**任意一侧同排或同列、中间无冰挡住 → 哨兵发现后**明显更快地连续冲 2 格**（Console：`[Enemy] 哨兵：发现玩家 · 快速冲锋`），之后进入 `技能冷却 · 巡逻` 约 2.5 秒只能巡逻，冷却完再看见你又可冲
+  2. 用冰墙挡在哨兵与玩家之间 → 看不见不冲；冷却期间即使看见也不冲（只能巡逻）
+  3. 空格造一排冰墙：从身边第一格开始**每 0.1 秒依次向外弹出**（不再是整排同时出现）
+  4. 空格破整排冰：从贴身的冰开始**每 0.1 秒依次向外收缩消失**；同时角色可以立刻通过（逻辑即时）
+  5. 调 `EN_Sentry.asset` 的 `chargeCells`（如 3）、`chargeStepDuration`（如 0.15）、`chargeCooldown`（如 1）保存后再 Play → 冲锋格数/速度/冷却随之变化
+  6. 原流程回归：范围追击/纯巡逻/选关/过关/暂停/重来正常，Console 无红色报错

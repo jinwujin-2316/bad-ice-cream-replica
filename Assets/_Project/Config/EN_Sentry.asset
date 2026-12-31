@@ -20,4 +20,7 @@ MonoBehaviour:
   aggroRange: 0
   viewRange: 7
   color: {r: 0.9, g: 0.25, b: 0.3, a: 1}
+  chargeCells: 2
+  chargeStepDuration: 0.08
+  chargeCooldown: 2.5
   scale: 1.08

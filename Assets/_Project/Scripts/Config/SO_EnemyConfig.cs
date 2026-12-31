@@ -44,8 +44,18 @@ namespace BadIceCream
         [Tooltip("RangeChaser 生效：与玩家的曼哈顿距离 ≤ 此值才追击；0 = 不限距离（始终追击）")]
         [Min(0)] public int aggroRange = 0;
 
-        [Tooltip("Sentry 生效：面前直视的最大距离（格）；0 = 整条直线直到被墙/冰挡住")]
+        [Tooltip("Sentry 生效：前后左右直视的最大距离（格）；0 = 整条直线直到被墙/冰挡住")]
         [Min(0)] public int viewRange = 0;
+
+        [Header("哨兵冲锋（Sentry）")]
+        [Tooltip("一次冲锋连续快速移动的格数（≥1）；冲锋结束后进入技能冷却")]
+        [Min(1)] public int chargeCells = 2;
+
+        [Tooltip("冲锋时每格的补间与间隔（秒），越小冲得越快；0 = 用 0.08")]
+        [Min(0f)] public float chargeStepDuration = 0.08f;
+
+        [Tooltip("一次冲锋结束后的技能冷却（秒），冷却期间不能再次冲锋（照常巡逻）")]
+        [Min(0f)] public float chargeCooldown = 2.5f;
 
         [Header("外观（占位方块）")]
         public Color color = new Color(0.55f, 0.26f, 0.86f, 1f);

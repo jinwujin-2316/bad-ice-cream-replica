@@ -32,6 +32,9 @@ namespace BadIceCream
         private const float EnemyY = 0.42f;
         private const float IceY = 0.35f;      // 冰块中心高度（半高 0.35 贴地）
 
+        /// <summary>功能扩展 v5：生成/破坏冰墙时从玩家位置向外逐格的节奏（秒/块）。</summary>
+        public const float IceStaggerSeconds = 0.1f;
+
         // 玩家与敌人的平面距离小于它就判抓到（0.6 格：刚好在双方身体开始重叠时，又不误伤相邻格 1.0 格）
         private const float CatchDistance = 0.6f;
 
@@ -495,15 +498,23 @@ namespace BadIceCream
             switch (result.Type)
             {
                 case IceActionType.Break:
+                    // 从玩家身边向远处逐格破碎（第 i 格延迟 i × 0.1s 开始收缩消失），逻辑冰层立即解除
                     int broken = 0;
+                    int breakIndex = 0;
                     foreach (Vector2Int cell in result.Cells)
-                        if (DestroyIceBlock(cell)) broken++;
+                    {
+                        if (DestroyIceBlock(cell, breakIndex * IceStaggerSeconds)) broken++;
+                        breakIndex++;
+                    }
                     if (broken == 0) return IceActionResult.Empty;
                     Debug.Log($"[Ice] 破坏冰墙 {broken} 格（从 ({result.Cells[0].x}, {result.Cells[0].y}) 起）");
                     break;
 
                 case IceActionType.Build:
-                    foreach (Vector2Int cell in result.Cells) SpawnIceBlock(cell);
+                    // 从玩家身边向远处逐格生成（第 i 格延迟 i × 0.1s 弹出），逻辑冰层立即生效
+                    int buildIndex = 0;
+                    foreach (Vector2Int cell in result.Cells)
+                        SpawnIceBlock(cell, buildIndex++ * IceStaggerSeconds);
                     Debug.Log($"[Ice] 生成冰墙 {result.Cells.Count} 格（从 ({result.Cells[0].x}, {result.Cells[0].y}) 起）");
                     break;
             }
@@ -524,24 +535,25 @@ namespace BadIceCream
             return false;
         }
 
-        private IceBlock SpawnIceBlock(Vector2Int cell)
+        private IceBlock SpawnIceBlock(Vector2Int cell, float appearDelay = 0f)
         {
             var go = CreatePrimitive(PrimitiveType.Cube, $"IceBlock_{cell.x}_{cell.y}", _entitiesRoot,
                 Grid.CellToWorld(cell, IceY), new Vector3(0.94f, 0.7f, 0.94f), _iceMat);
             var block = go.AddComponent<IceBlock>();
-            block.Init(cell);
+            block.Init(cell, appearDelay);
             Grid.SetIce(cell, true);
             _iceBlocks[cell] = block;
             return block;
         }
 
-        private bool DestroyIceBlock(Vector2Int cell)
+        /// <summary>逻辑上立即解除该格冰层并从实体表移除；实体对象按 delay 播放完收缩动画后自行销毁。</summary>
+        private bool DestroyIceBlock(Vector2Int cell, float disappearDelay = 0f)
         {
             if (!Grid.IsIce(cell)) return false;
             if (_iceBlocks.TryGetValue(cell, out IceBlock block))
             {
                 _iceBlocks.Remove(cell);
-                if (block != null) Destroy(block.gameObject);
+                if (block != null) block.BeginDisappear(disappearDelay);
             }
             Grid.SetIce(cell, false);
             return true;

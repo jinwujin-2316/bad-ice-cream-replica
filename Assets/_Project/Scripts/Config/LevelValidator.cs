@@ -77,6 +77,12 @@ namespace BadIceCream
                     errors.Add($"[{id}] aggroRange 不能为负（当前 {enemy.aggroRange}）");
                 if (enemy.viewRange < 0)
                     errors.Add($"[{id}] viewRange 不能为负（当前 {enemy.viewRange}）");
+                if (enemy.chargeCells < 1)
+                    errors.Add($"[{id}] chargeCells 必须 ≥ 1（当前 {enemy.chargeCells}）");
+                if (enemy.chargeStepDuration < 0f)
+                    errors.Add($"[{id}] chargeStepDuration 不能为负（当前 {enemy.chargeStepDuration}）");
+                if (enemy.chargeCooldown < 0f)
+                    errors.Add($"[{id}] chargeCooldown 不能为负（当前 {enemy.chargeCooldown}）");
                 if (enemy.scale <= 0f)
                     errors.Add($"[{id}] scale 必须大于 0（当前 {enemy.scale}）");
             }

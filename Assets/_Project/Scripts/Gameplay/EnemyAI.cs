@@ -3,12 +3,13 @@ using UnityEngine;
 namespace BadIceCream
 {
     /// <summary>
-    /// 敌人实体外壳（功能扩展 v4 重构后只做通用外壳）：
+    /// 敌人实体外壳（功能扩展 v4 重构后只做通用外壳；v5 支持 Brain 改写节奏与冷却计时）：
     ///   1. 按自己的 SO_EnemyConfig 节奏（stepInterval / moveDuration，填 0 时回退到 SO_GameConfig 全局默认）走格；
-    ///   2. 每步把「怎么走」委托给 IEnemyBrain（ChaserBrain 范围追击 / PatrollerBrain 纯巡逻 / SentryBrain 巡逻+看见冲锋）；
+    ///   2. 每步把「怎么走」委托给 IEnemyBrain（范围追击 / 纯巡逻 / 哨兵冲锋）；
+    ///      Brain 可以用 StepIntervalOverride / MoveDurationOverride 临时加速（哨兵冲锋），并靠 Tick 推进冷却；
     ///   3. 到达格子后通知 LevelController 判定是否抓到玩家。
-    /// 不再包含任何具体 AI 逻辑；加新敌人类型 = 新建配置资产 + 新建 Brain 类，不改这里。
-    /// 状态变化时会打一条 [Enemy] 日志（如「范围追击者：追击中」），方便 Console 核对行为。
+    /// 加新敌人类型 = 新建配置资产 + 新建 Brain 类，不改这里。
+    /// 状态变化时会打一条 [Enemy] 日志（如「哨兵：发现玩家 · 快速冲锋」），方便 Console 核对行为。
     /// </summary>
     public sealed class EnemyAI : MonoBehaviour
     {
@@ -21,7 +22,7 @@ namespace BadIceCream
         /// <summary>当前决策器（测试可直接判断类型，如 Assert.IsInstanceOf&lt;PatrollerBrain&gt;）。</summary>
         public IEnemyBrain Brain => _brain;
 
-        /// <summary>外部可读的一行行为状态（如「追击中」「巡逻中 · 左右」）。</summary>
+        /// <summary>外部可读的一行行为状态（如「追击中」「发现玩家 · 快速冲锋」）。</summary>
         public string StateLabel => _brain != null ? _brain.StateLabel : "待机";
 
         /// <summary>实际使用的步进间隔：敌人资产优先，填 0 回退到全局默认。</summary>
@@ -41,6 +42,8 @@ namespace BadIceCream
         private bool _moving;
         private float _elapsed;
         private float _timer;
+        private float _activeStepInterval;
+        private float _activeMoveDuration;
         private Vector3 _from;
         private Vector3 _to;
 
@@ -52,6 +55,8 @@ namespace BadIceCream
             Cell = startCell;
             transform.position = controller.Grid.CellToWorld(startCell, transform.position.y);
             _timer = 0f; // 先等一个步长间隔再动，进场不至于立刻贴脸
+            _activeStepInterval = StepInterval;
+            _activeMoveDuration = MoveDuration;
             _lastStateLabel = _brain.StateLabel;
         }
 
@@ -59,10 +64,12 @@ namespace BadIceCream
         {
             if (_controller == null || !_controller.IsPlaying) return;
 
+            if (_brain != null) _brain.Tick(Time.deltaTime);
+
             if (_moving)
             {
                 _elapsed += Time.deltaTime;
-                float t = Mathf.Clamp01(_elapsed / MoveDuration);
+                float t = Mathf.Clamp01(_elapsed / _activeMoveDuration);
                 transform.position = Vector3.Lerp(_from, _to, t);
                 if (t >= 1f)
                 {
@@ -73,7 +80,7 @@ namespace BadIceCream
             }
 
             _timer += Time.deltaTime;
-            if (_timer < StepInterval) return;
+            if (_timer < _activeStepInterval) return;
             _timer = 0f;
             TryStep();
         }
@@ -85,6 +92,11 @@ namespace BadIceCream
 
             var ctx = new EnemyBrainContext(_controller.Grid, Cell, player.Cell, _enemyConfig);
             Vector2Int? next = _brain.Decide(ctx);
+
+            // 本次决策允许 Brain 改写节奏（例如哨兵冲锋：步进/补间都变快；0 表示用默认）
+            _activeStepInterval = _brain.StepIntervalOverride > 0f ? _brain.StepIntervalOverride : StepInterval;
+            _activeMoveDuration = _brain.MoveDurationOverride > 0f ? _brain.MoveDurationOverride : MoveDuration;
+
             LogStateIfChanged();
 
             if (next == null) return;

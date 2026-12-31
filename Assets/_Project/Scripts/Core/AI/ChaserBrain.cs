@@ -57,6 +57,12 @@ namespace BadIceCream
             _patrol.Reset();
         }
 
+        public void Tick(float deltaTime) { }
+
+        public float StepIntervalOverride => 0f;
+
+        public float MoveDurationOverride => 0f;
+
         private static int Manhattan(Vector2Int a, Vector2Int b)
         {
             return Mathf.Abs(a.x - b.x) + Mathf.Abs(a.y - b.y);

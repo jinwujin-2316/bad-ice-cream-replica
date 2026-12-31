@@ -5,9 +5,9 @@ using UnityEngine;
 namespace BadIceCream.Tests
 {
     /// <summary>
-    /// 敌人 Brain 纯逻辑测试（功能扩展 v4）：
+    /// 敌人 Brain 纯逻辑测试（功能扩展 v4/v5）：
     /// 范围追击（范围内追 / 范围外巡逻 / 封路巡逻）、纯巡逻（不追人）、
-    /// 巡逻哨兵（面前看见玩家冲锋、背后/超距/被冰挡视线不冲锋、追不到回到巡逻）。
+    /// 哨兵（四向看见玩家 → 2 格快速冲锋 → 技能冷却 → 冷却结束可再次冲锋；超距/冰挡视线不冲）。
     /// </summary>
     public class EnemyBrainTests
     {
@@ -32,12 +32,16 @@ namespace BadIceCream.Tests
             _created.Clear();
         }
 
-        private SO_EnemyConfig MakeConfig(EnemyBehavior behavior, int aggroRange = 0, int viewRange = 0)
+        private SO_EnemyConfig MakeConfig(EnemyBehavior behavior, int aggroRange = 0, int viewRange = 0,
+            int chargeCells = 2, float chargeStepDuration = 0.08f, float chargeCooldown = 2.5f)
         {
             var c = ScriptableObject.CreateInstance<SO_EnemyConfig>();
             c.behavior = behavior;
             c.aggroRange = aggroRange;
             c.viewRange = viewRange;
+            c.chargeCells = chargeCells;
+            c.chargeStepDuration = chargeStepDuration;
+            c.chargeCooldown = chargeCooldown;
             _created.Add(c);
             return c;
         }
@@ -65,6 +69,8 @@ namespace BadIceCream.Tests
             Assert.IsTrue(next.HasValue, "范围内应能追击");
             Assert.AreEqual(Manhattan(cell, player) - 1, Manhattan(next.Value, player), "追击应让距离减少 1");
             Assert.AreEqual("追击中", brain.StateLabel);
+            Assert.AreEqual(0f, brain.StepIntervalOverride, "范围追击不改写节奏");
+            Assert.AreEqual(0f, brain.MoveDurationOverride);
         }
 
         [Test]
@@ -139,49 +145,75 @@ namespace BadIceCream.Tests
             Assert.AreEqual(new Vector2Int(4, 1), next, "纯巡逻只按自己的轴走，不会朝玩家转向");
             Assert.IsTrue(brain.StateLabel.Contains("巡逻"));
             Assert.IsFalse(brain.StateLabel.Contains("追击"));
+            Assert.AreEqual(0f, brain.StepIntervalOverride);
+            Assert.AreEqual(0f, brain.MoveDurationOverride);
         }
 
-        // ---------- 巡逻哨兵 ----------
+        // ---------- 巡逻哨兵（v5：四向视野 + 2 格快速冲锋 + 技能冷却） ----------
 
         [Test]
-        public void Sentry_PlayerInFront_ChargesAndStaysAlerted()
+        public void Sentry_PlayerInAnyOfFourDirections_TriggersCharge()
         {
             var grid = new LevelGrid(OpenMap);
-            var cfg = MakeConfig(EnemyBehavior.Sentry, viewRange: 6);
+            var cfg = MakeConfig(EnemyBehavior.Sentry, viewRange: 0);
+            var enemy = new Vector2Int(4, 3);
+            var directions = new[]
+            {
+                new Vector2Int(1, 0), new Vector2Int(-1, 0),
+                new Vector2Int(0, 1), new Vector2Int(0, -1),
+            };
+
+            foreach (Vector2Int dir in directions)
+            {
+                var brain = new SentryBrain(cfg);
+                var player = enemy + dir * 2; // 前/后/左/右 各 2 格
+
+                Vector2Int? next = brain.Decide(Ctx(grid, enemy, player, cfg));
+
+                Assert.AreEqual(enemy + dir, next, $"方向 {dir} 看见玩家应朝玩家冲锋第一步");
+                Assert.IsTrue(brain.StateLabel.Contains("冲锋"), $"方向 {dir} 应进入冲锋，实际：{brain.StateLabel}");
+                Assert.AreEqual(cfg.chargeStepDuration, brain.StepIntervalOverride, "冲锋时步进间隔应为冲锋节奏");
+                Assert.AreEqual(cfg.chargeStepDuration, brain.MoveDurationOverride, "冲锋时补间应为冲锋节奏");
+            }
+        }
+
+        [Test]
+        public void Sentry_ChargeIsTwoCells_ThenCooldown_ThenCanChargeAgain()
+        {
+            var grid = new LevelGrid(OpenMap);
+            var cfg = MakeConfig(EnemyBehavior.Sentry, viewRange: 0, chargeCells: 2, chargeStepDuration: 0.08f, chargeCooldown: 2.5f);
             var brain = new SentryBrain(cfg);
-            var cell = new Vector2Int(1, 2);
-            var player = new Vector2Int(4, 2); // 正前方（面向右）同排 3 格远
+            var player = new Vector2Int(5, 2);
 
-            Vector2Int? next = brain.Decide(Ctx(grid, cell, player, cfg));
-
-            Assert.AreEqual(new Vector2Int(2, 2), next, "看见正前方玩家应立刻向玩家走一步");
-            Assert.IsTrue(brain.StateLabel.Contains("冲锋"), $"应进入冲锋状态，实际：{brain.StateLabel}");
-
-            // 锁定后即使玩家离开正面视线，也继续追击（直到追不到）
-            var movedPlayer = new Vector2Int(1, 4);
-            Vector2Int? second = brain.Decide(Ctx(grid, next.Value, movedPlayer, cfg));
-            Assert.IsTrue(second.HasValue, "冲锋锁定后应继续追玩家");
+            // 第 1 格冲锋
+            Vector2Int? d1 = brain.Decide(Ctx(grid, new Vector2Int(1, 2), player, cfg));
+            Assert.AreEqual(new Vector2Int(2, 2), d1);
             Assert.IsTrue(brain.StateLabel.Contains("冲锋"));
-        }
+            Assert.AreEqual(0.08f, brain.StepIntervalOverride, 1e-4f);
 
-        [Test]
-        public void Sentry_PlayerBehind_DoesNotCharge()
-        {
-            var grid = new LevelGrid(OpenMap);
-            var cfg = MakeConfig(EnemyBehavior.Sentry, viewRange: 6);
-            var brain = new SentryBrain(cfg);
-            var cell = new Vector2Int(3, 2); // 巡逻朝向：右
-            var player = new Vector2Int(1, 2); // 在身后（左）
+            // 第 2 格冲锋（触发冷却）
+            Vector2Int? d2 = brain.Decide(Ctx(grid, d1.Value, player, cfg));
+            Assert.AreEqual(new Vector2Int(3, 2), d2);
+            Assert.IsTrue(brain.StateLabel.Contains("冲锋"));
 
-            Vector2Int? next = brain.Decide(Ctx(grid, cell, player, cfg));
-
-            Assert.AreEqual(new Vector2Int(4, 2), next, "背后有人不算看见，继续按巡逻方向走");
+            // 冷却中：不能再冲锋，只能巡逻
+            Vector2Int? d3 = brain.Decide(Ctx(grid, d2.Value, player, cfg));
+            Assert.AreEqual(new Vector2Int(4, 2), d3, "冷却期间按巡逻走");
+            Assert.IsTrue(brain.StateLabel.Contains("冷却"), $"应显示技能冷却，实际：{brain.StateLabel}");
             Assert.IsFalse(brain.StateLabel.Contains("冲锋"));
-            Assert.IsTrue(brain.StateLabel.Contains("巡逻"));
+            Assert.AreEqual(0f, brain.StepIntervalOverride, "冷却巡逻时回到默认节奏");
+            Assert.AreEqual(0f, brain.MoveDurationOverride);
+
+            // 冷却结束后再次看见玩家 → 又能冲锋
+            brain.Tick(2.6f);
+            Vector2Int? d4 = brain.Decide(Ctx(grid, d3.Value, player, cfg));
+            Assert.AreEqual(player, d4, "冷却结束且玩家仍在同排可见 → 再次冲锋");
+            Assert.IsTrue(brain.StateLabel.Contains("冲锋"));
+            Assert.AreEqual(0.08f, brain.StepIntervalOverride, 1e-4f);
         }
 
         [Test]
-        public void Sentry_PlayerInFrontButBeyondViewRange_DoesNotCharge()
+        public void Sentry_PlayerBeyondViewRange_DoesNotCharge()
         {
             var grid = new LevelGrid(OpenMap);
             var cfg = MakeConfig(EnemyBehavior.Sentry, viewRange: 2);
@@ -191,8 +223,9 @@ namespace BadIceCream.Tests
 
             Vector2Int? next = brain.Decide(Ctx(grid, cell, player, cfg));
 
-            Assert.AreEqual(new Vector2Int(2, 2), next, "超距不充电，继续巡逻");
+            Assert.AreEqual(new Vector2Int(2, 2), next, "超距不冲锋，继续巡逻");
             Assert.IsFalse(brain.StateLabel.Contains("冲锋"));
+            Assert.IsTrue(brain.StateLabel.Contains("巡逻"));
         }
 
         [Test]
@@ -213,26 +246,27 @@ namespace BadIceCream.Tests
         }
 
         [Test]
-        public void Sentry_LosesAlert_WhenPathBlocked_ReturnsToPatrol()
+        public void Sentry_InterruptedCharge_EntersCooldown_AndFallsBackToPatrol()
         {
             var grid = new LevelGrid(OpenMap);
-            var cfg = MakeConfig(EnemyBehavior.Sentry, viewRange: 0);
+            var cfg = MakeConfig(EnemyBehavior.Sentry, viewRange: 0, chargeCells: 2, chargeCooldown: 2f);
             var brain = new SentryBrain(cfg);
-            var cell = new Vector2Int(1, 2);
+            var start = new Vector2Int(1, 2);
             var player = new Vector2Int(4, 2);
 
-            Vector2Int? first = brain.Decide(Ctx(grid, cell, player, cfg));
-            Assert.IsTrue(brain.StateLabel.Contains("冲锋"), "先进入冲锋");
+            Vector2Int? first = brain.Decide(Ctx(grid, start, player, cfg));
+            Assert.AreEqual(new Vector2Int(2, 2), first);
+            Assert.IsTrue(brain.StateLabel.Contains("冲锋"), "第一步进入冲锋");
 
-            // 把敌人四面封死（上、下、右都放冰，左边是边界墙）：BFS 追不到，应回到巡逻；四面都走不动 → 待机
-            grid.SetIce(new Vector2Int(2, 2), true);
-            grid.SetIce(new Vector2Int(1, 1), true);
-            grid.SetIce(new Vector2Int(1, 3), true);
+            // 冲锋第 2 格之前，把敌人所在 (2,2) 四面封死：追不到玩家 → 中断冲锋并进入冷却
+            foreach (Vector2Int d in new[] { new Vector2Int(1, 0), new Vector2Int(-1, 0), new Vector2Int(0, 1), new Vector2Int(0, -1) })
+                grid.SetIce(first.Value + d, true);
 
-            Vector2Int? next = brain.Decide(Ctx(grid, cell, player, cfg));
+            Vector2Int? next = brain.Decide(Ctx(grid, first.Value, player, cfg));
 
             Assert.IsNull(next, "四面封死时无路可走");
-            Assert.AreEqual("待机", brain.StateLabel, "追不到玩家应退出冲锋状态");
+            Assert.IsTrue(brain.StateLabel.Contains("冷却"), $"冲锋被中断应进入冷却，实际：{brain.StateLabel}");
+            Assert.IsFalse(brain.StateLabel.Contains("冲锋"));
         }
 
         // ---------- 工厂 ----------
