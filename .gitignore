@@ -54,3 +54,6 @@ desktop.ini
 
 # Local tooling / AI notes
 .workbuddy/
+
+# 录屏原片（本地保留，不进 git）；展示用压缩版见 docs/media/*.mp4
+docs/media/*-source.mp4
