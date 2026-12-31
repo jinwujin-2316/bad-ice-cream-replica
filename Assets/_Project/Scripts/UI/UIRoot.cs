@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
@@ -14,6 +15,7 @@ namespace BadIceCream
         public HudView Hud { get; private set; }
         public PauseView Pause { get; private set; }
         public ResultView Result { get; private set; }
+        public ErrorView Error { get; private set; }
 
         public void Build(Action onStart, Action onQuit, Action onPause, Action onResume, Action onRestart, Action onBackToMenu)
         {
@@ -33,10 +35,24 @@ namespace BadIceCream
             Result = new ResultView();
             Result.Build(canvas.transform, onRestart, onBackToMenu);
 
+            Error = new ErrorView();
+            Error.Build(canvas.transform);
+
             MainMenu.Hide();
             Hud.Hide();
             Pause.Hide();
             Result.Hide();
+            Error.Hide();
+        }
+
+        /// <summary>L3.1：配置校验失败时，清掉其它界面只留错误面板。</summary>
+        public void ShowFatalError(string title, IReadOnlyList<string> errors)
+        {
+            MainMenu.Hide();
+            Hud.Hide();
+            Pause.Hide();
+            Result.Hide();
+            Error.Show(title, errors);
         }
 
         private static void EnsureEventSystem()

@@ -403,3 +403,44 @@
 - `SO_GameConfig`（全局数值）与 `SO_LevelConfig`（关卡：字符地图 + 敌人参数）落成 `.asset` 资产
 - `LevelValidator`：行长一致、恰好 1 个 P、至少 1 个 F、边界封闭、非法字符、敌人移动时长 ≤ 间隔等校验，报错指出关卡与行列
 - 改关卡/数值只改资产，不改代码
+
+---
+
+## 2026-12-31 · [L3.1 待运行验证] 配置外置：SO_GameConfig / SO_LevelConfig + LevelValidator + 配置错误面板
+
+**目标**：L3.1「关卡/数值由 ScriptableObject 驱动，改数值不改代码；缺表或字段错误给出明确报错，而不是静默出错」。
+
+**提交**：`feat: L3.1 配置外置——SO 数值/关卡资产 + LevelValidator 校验 + 配置错误面板`
+
+### 做了什么
+- 新增两个配置脚本（`Scripts/Config/`，都带 `[CreateAssetMenu]`，右键 `Create > Bad Ice-Cream > …` 可新建）：
+  - `SO_GameConfig`：`playerMoveSecondsPerCell` 0.12、`enemyStepInterval` 0.45、`enemyMoveDuration` 0.22、`scorePerFruit` 100、`clearBonus` 200、`levels`（`SO_LevelConfig[]`）
+  - `SO_LevelConfig`：`levelId`、`displayName`、`grid`（字符地图，TextArea）、`parSteps`（L4 用，0=未设定）
+- 新增资产（`Assets/_Project/Config/`）：`SO_GameConfig.asset`（数值同上，`levels: [LV_01]`）、`LV_01.asset`（原 13×9 地图 + 第一关）
+- Boot 场景 `Game` 对象的 `LevelController.config`（序列化字段）指向 `SO_GameConfig.asset`
+- **删除静态 `GameConfig.cs`**（连同 `Scripts/Core/`）；`PlayerController` / `EnemyAI` / `LevelController` 改读 `_controller.Config.xxx` / `config.xxx`
+- 新增 `LevelValidator`（纯逻辑，不调 Unity 运行时 API）：
+  - 数值：各时长 > 0；`enemyMoveDuration ≤ enemyStepInterval`；分数 ≥ 0
+  - 关卡：`grid` 非空；行数/宽度 5–21；每行等长；**最外圈必须全是 `#`**；恰好 1 个 `P`；≥1 个 `F`；≥1 个 `E`；只允许 `. # B F P E`（非法字符报「第 x 行第 y 列」）；`levelId` 非空、不重复；`parSteps ≥ 0`
+- 新增 `ErrorView` + `UIRoot.ShowFatalError`：校验失败时全屏错误卡片「配置校验失败」，最多列 12 条（其余看 Console）；`LevelController` 新增 `Phase.Error`，校验不过直接 `return`（不建棋盘/实体、不进主菜单），Console 逐条 `Debug.LogError("[Config] …")`
+
+### 关键决定与取舍
+- **配置资产用场景序列化引用，不放 Resources**：引用在 Inspector 里看得见、丢引用一眼能发现；代价是场景与资产耦合（本项目只有一个 Boot 场景，可接受）
+- **校验器不依赖 Unity 运行时 API**：只读 SO 字段，L3.3 的 EditMode 单测可以直接构造资产调用，不需要起场景
+- **双层防护**：`LevelValidator` 是第一道闸（报错 + 面板）；`LevelGrid` 构造函数里的 `throw` 保留作最后兜底
+- **规则取舍**：要求「至少 1 个 E」是因为当前玩法必须有追击压力；「边界必须全 `#`」保证玩家不会走出地图；冰砖 `B` 目前只是不可通行障碍
+- **测试完成后要删掉静态 GameConfig**：避免出现两处数值来源（否则改 SO 不生效的坑迟早踩）
+
+### 验证
+- [x] Roslyn 编译全部脚本：**exit 0，0 error 0 warning**（私有序列化字段 CS0649 通过显式 `= null` 消除）
+- [x] 新增 meta GUID 均 32 位；`SO_GameConfig.levels[0]` 与场景 `config` 的 GUID 均指向正确资产
+- [ ] **待用户运行确认**：
+  1. Play → 正常进主菜单 → 开局画面与之前一致（地图来自 `LV_01.asset`）
+  2. 选中 `Assets/_Project/Config/SO_GameConfig.asset`，把 `scorePerFruit` 改成 250 → 再 Play：吃 1 个水果得分 +250（改表不改代码立即生效）
+  3. 坏配置测试：选中 `LV_01.asset`，把第 2 行删掉一个 `.`（长度变 12）→ Play：出现「配置校验失败」面板，条目含 `[LV_01] 第 2 行长度 12 ≠ 第 1 行宽度 13`，Console 有 `[Config]` 红色 Error，不进主菜单
+  4. 再把 `enemyMoveDuration` 改成 0.6 → 额外出现 `enemyMoveDuration（0.6）不能大于 enemyStepInterval（0.45）…`
+  5. 改回原值（12 → 250 → 100；时长 → 0.22；地图行恢复 13 字符），Play 恢复正常
+
+### 下一步（L3.2 架构解耦）
+- 引入 `GameStateMachine`（Boot → MainMenu → Playing ⇄ Paused → Result）与 `GameEventBus`（强类型事件 + 开发构建事件流水日志）
+- UI 改成只订阅事件 / 只发请求；`LevelController` 不再直接调 HUD

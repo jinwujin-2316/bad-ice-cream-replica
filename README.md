@@ -3,7 +3,7 @@
 > 学习用复刻项目：用 Unity 6 + URP 2D 重做 Nitrome 经典小游戏《Bad Ice-Cream》的核心玩法（网格冰面 / 破冰 / 收集水果 / 躲避敌人）。
 > 不含任何原版美术与音频资源，画面全部使用占位图形，仅用于个人学习与作品集展示。
 
-**当前状态**：`L2.3 已达标`（L2 全部达成 · 2026-12-31）→ 下一步 `L3.1 数据外置`（SO 配置 + 校验）
+**当前状态**：`L2.3 已达标`（L2 全部达成）→ `L3.1 待运行验证`（数值/关卡外置到 SO + 校验器 + 错误面板已交付，csc 编译 0 error）
 **仓库地址**：<https://github.com/jinwujin-2316/bad-ice-cream-replica>
 
 | 项 | 内容 |
@@ -59,7 +59,7 @@
 | L2.1 界面成体系 | 主菜单/战斗界面/结算界面分离，命名有规范 | [x] 达标 | 用户实测四界面与按钮正常；四个独立视图 + `UiKit` 统一配色字号 + `UI_` 命名 |
 | L2.2 流程稳定 | 开始/暂停/结束/重开不丢状态，边界不崩，有 60 秒演示视频 | [x] 达标 | 53 秒无剪辑演示视频 `docs/media/demo-60s.mp4`（完整流程）；快速连点重开正常；已修复相向换格穿透 bug |
 | L2.3 投得出简历 | 数值集中管理、可打包、README 完整、GitHub 提交记录 | [x] 达标 | 数值集中在 `Core/GameConfig.cs`；Windows 包批处理构建 + 8 秒冒烟 ✓；README 操作/依赖/已知问题完整；GitHub 仓库公开并推送全部提交 |
-| L3.1 数据外置 | ScriptableObject 配置驱动 + 缺表/字段校验报错 | [ ] | — |
+| L3.1 数据外置 | ScriptableObject 配置驱动 + 缺表/字段校验报错 | [ ] 待运行验证 | `Config/SO_GameConfig.asset` 引用 `LV_01.asset`；`LevelValidator` 校验数值与地图（行列/边界/P/F/E/非法字符/levelId 重复）；坏配置停在「配置校验失败」面板；csc 编译 0 error |
 | L3.2 架构解耦 | 状态机管理流程 + 事件总线解耦 UI 与逻辑 | [ ] | — |
 | L3.3 工程规范达标 | 3 类测试全过 + 存档 + 架构图 + 按功能提交 | [ ] | — |
 | L4.1 亮点立项 | 选定“关卡可解性验证”并做出最小闭环 | [ ] | — |
@@ -77,6 +77,7 @@
 | 2026-12-31 | **L2.1 达标**（L2.2 进行中） | 用户实测：四界面与按钮正常、快速连点重开无异常且位置正确重置、Console 0 error（7 Log） | L2.2：补边界清单 + 60 秒无剪辑视频；L2.3：打包验证 + README 收尾 |
 | 2026-12-31 | **L2.2 达标** | 53 秒无剪辑演示视频覆盖完整流程；快速连点重开已验；修复相向换格穿透 bug；Console 0 error | L2.3：打包验证 + GitHub 推送（L2.2 视频 53s，若严格 60s 可补录） |
 | 2026-12-31 | **L2.3 达标 · L2 收口** | 数值集中 ✓、Windows 可打包并可运行 ✓、README 完整 ✓、GitHub 仓库成功推送并可公开访问 ✓ | 进入 L3.1：SO 配置驱动 + 校验（护城河起点） |
+| 2026-12-31 | L3.1 待验证 | 数值/关卡迁到 SO 资产、LevelValidator + 错误面板；静态 GameConfig 删除；Roslyn 编译 0 error 0 warning | 运行确认：改表生效 + 坏配置报错 |
 
 ---
 
@@ -146,10 +147,11 @@ DEVLOG.md                   # 开发日志（按迭代追加）
 
 **当前实际情况**（2026-12-31）：
 - `Assets/_Project/Scenes/Boot.unity`（Build Settings 唯一场景）：`Main Camera`（正交，Euler X=60°，Size 5，实色背景）、`Ground`（Plane 19×13.5 单位，`M_Ground` 材质）、`Directional Light`、`Global Volume`、`Game`（挂 `LevelController`，运行时生成棋盘与实体）
-- `Assets/_Project/Scripts/Gameplay/`：`LevelGrid`（纯 C# 地图解析/坐标换算/可通行判断）、`LevelController`（写死 13×9 地图，占位方块生成地板/冰墙/冰块，生成并管理实体，管流程：主菜单→游玩⇄暂停→结算，判定得分与胜负，重开/回主菜单靠重载场景）、`PlayerController`（WASD/方向键网格移动）、`Fruit`（占位球体 + 悬浮动画）、`EnemyAI`（按间隔用 BFS 最短路朝玩家走一格）
-- `Assets/_Project/Scripts/Core/GameConfig.cs`：**玩法数值唯一出处**（玩家速度、敌人间隔、每果得分、过关奖励），改数值只改这里
+- `Assets/_Project/Scripts/Gameplay/`：`LevelGrid`（纯 C# 地图解析/坐标换算/可通行判断）、`LevelController`（先校验配置，再按 `SO_LevelConfig.grid` 用占位方块生成地板/冰墙/冰块，生成并管理实体，管流程：主菜单→游玩⇄暂停→结算，判定得分与胜负，重开/回主菜单靠重载场景）、`PlayerController`（WASD/方向键网格移动）、`Fruit`（占位球体 + 悬浮动画）、`EnemyAI`（按间隔用 BFS 最短路朝玩家走一格）
 - `Assets/_Project/Scripts/UI/`：`UiKit`（统一配色/字号/锚点 + 文本、按钮、卡片工厂）、`UIRoot`（建 Canvas 与 EventSystem、持有四个视图、转发按钮回调）、`MainMenuView`（开始游戏/退出）、`HudView`（顶部条：剩余水果 / 得分 / 暂停按钮）、`PauseView`（继续/重新开始/返回主菜单）、`ResultView`（过关/被抓结算 + 重来）
-- 尚未创建：SO 配置（`SO_GameConfig` / `SO_LevelConfig`）、Save、Tests、Prefabs；`Assets/Scenes/SampleScene.unity` 为模板遗留，未加入构建
+- `Assets/_Project/Scripts/Config/`：`SO_GameConfig`（全局数值 + 关卡表）、`SO_LevelConfig`（单关字符地图）、`LevelValidator`（L3.1 校验：坏配置给出关卡 ID + 行列 + 原因的报错）
+- `Assets/_Project/Config/`：`SO_GameConfig.asset`、`LV_01.asset`（配置资产，改数值/关卡只改这里）
+- 尚未创建：Save、Tests、Prefabs；`Assets/Scenes/SampleScene.unity` 为模板遗留，未加入构建
 
 ---
 
@@ -214,31 +216,38 @@ flowchart LR
 
 ### 6.1 `SO_GameConfig`（全局数值）
 
-| 字段 | 含义 | 默认值（待调） |
-| --- | --- | --- |
-| `playerMoveSecondsPerCell` | 玩家每格移动耗时 | 0.14 |
-| `breakIceSeconds` | 破一块冰耗时 | 0.35 |
-| `enemyMoveSecondsPerCell` | 敌人每格移动耗时 | 0.22 |
-| `startingLives` | 初始命数 | 3 |
-| `scorePerFruit` | 每个水果得分 | 100 |
-| `clearBonus` | 过关奖励分 | 200 |
+资产：`Assets/_Project/Config/SO_GameConfig.asset`，由 Boot 场景 `Game` 对象的 `LevelController.config` 引用。改数值只需在 Inspector 里改，不用动代码。
+
+| 字段 | 含义 | 当前值 | 校验规则 |
+| --- | --- | --- | --- |
+| `playerMoveSecondsPerCell` | 玩家每格移动耗时（秒） | 0.12 | > 0 |
+| `enemyStepInterval` | 敌人每步间隔（秒） | 0.45 | > 0 |
+| `enemyMoveDuration` | 敌人走一格耗时（秒） | 0.22 | > 0 且 ≤ `enemyStepInterval` |
+| `scorePerFruit` | 每吃 1 个水果得分 | 100 | ≥ 0 |
+| `clearBonus` | 过关奖励分 | 200 | ≥ 0 |
+| `levels` | 关卡资产数组 `SO_LevelConfig[]` | `[LV_01]` | 至少 1 个、元素非空、`levelId` 不重复 |
 
 ### 6.2 `SO_LevelConfig`（关卡）
 
-`grid` 为字符串数组，每个字符是一格：
+资产：`Assets/_Project/Config/LV_01.asset` 等。字段：`levelId`（唯一 ID，报错定位用）、`displayName`、`grid`（字符地图）、`parSteps`（L4 可解性验证用，0 = 未设定）。
+
+`grid` 每个字符是一格：
 
 | 字符 | 含义 |
 | --- | --- |
 | `.` | 空地 |
 | `#` | 不可破坏冰墙 |
-| `B` | 可破坏冰砖 |
+| `B` | 冰砖（**当前与墙一样不可通行**，破冰操作未实现） |
 | `F` | 水果 |
-| `I` | 冰封水果（需先破冰） |
 | `P` | 玩家出生点（每关恰好 1 个） |
-| `E` | 敌人出生点 |
-| `Q` | 2P 出生点（可选，双人模式预留） |
+| `E` | 敌人出生点（至少 1 个） |
 
-**校验规则（`LevelValidator`，L3.1 交付）**：行长一致、行数在 5–21 之间、恰好 1 个 `P`、至少 1 个 `F`、四周边界封闭为 `#`、非法字符立即报错并指出关卡 ID 与行列。校验失败时在 Boot 阶段弹出明确错误，而不是进游戏后静默异常。
+> 计划中的 `I`（冰封水果）、`Q`（2P 出生点）尚未实现，写进地图会被校验器当非法字符拦下。
+
+**校验规则（`LevelValidator`，L3.1 已实现）**：
+- 数值：见 6.1 表
+- 关卡：`grid` 非空；行数/宽度在 5–21；每行长度与第 1 行一致；**最外圈必须全是 `#`**；恰好 1 个 `P`；至少 1 个 `F`、至少 1 个 `E`；只允许 `. # B F P E`，非法字符报出「第 x 行第 y 列」；`levelId` 非空且不重复；`parSteps` ≥ 0
+- 失败行为：Console 逐条 `Debug.LogError("[Config] …")`，画面直接停在「**配置校验失败**」面板（最多列 12 条，其余看 Console），不生成棋盘与实体、不进主菜单
 
 ---
 

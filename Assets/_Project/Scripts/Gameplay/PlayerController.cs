@@ -4,7 +4,7 @@ namespace BadIceCream
 {
     /// <summary>
     /// 玩家实体：方向键 / WASD 在格子间移动，目标格不可走就不动。
-    /// 移动是一格一格补间过去的（GameConfig.PlayerMoveSecondsPerCell 秒一格），到达后通知 LevelController。
+    /// 移动是一格一格补间过去的（每格用时取 _controller.Config.playerMoveSecondsPerCell），到达后通知 LevelController。
     /// </summary>
     public sealed class PlayerController : MonoBehaviour
     {
@@ -40,7 +40,7 @@ namespace BadIceCream
             if (_moving)
             {
                 _elapsed += Time.deltaTime;
-                float t = Mathf.Clamp01(_elapsed / GameConfig.PlayerMoveSecondsPerCell);
+                float t = Mathf.Clamp01(_elapsed / _controller.Config.playerMoveSecondsPerCell);
                 transform.position = Vector3.Lerp(_from, _to, t);
                 if (t >= 1f)
                 {

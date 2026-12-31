@@ -7,29 +7,20 @@ namespace BadIceCream
 {
     /// <summary>
     /// 关卡与流程入口（挂在场景的 "Game" 对象上）：
-    ///   1. 读代码里写死的 13×9 地图，用占位方块拼出地板 / 冰墙 / 冰块；
-    ///   2. 生成三个实体：玩家、水果、敌人；
-    ///   3. 管流程：主菜单 → 游玩 ⇄ 暂停 → 结算（重来 / 返回主菜单）；
-    ///   4. 判定吃水果 / 过关 / 被抓，驱动 HUD 与结算界面。
-    /// 后续：L3.1 地图与数值挪到 ScriptableObject；L3.2 把这里的流程改成状态机 + 事件总线。
+    ///   1. 校验配置（LevelValidator）：坏配置直接停在错误面板，不静默继续；
+    ///   2. 按 SO_LevelConfig 里的字符地图，用占位方块拼出地板 / 冰墙 / 冰块；
+    ///   3. 生成三个实体：玩家、水果、敌人；
+    ///   4. 管流程：主菜单 → 游玩 ⇄ 暂停 → 结算（重来 / 返回主菜单）；
+    ///   5. 判定吃水果 / 过关 / 被抓，驱动 HUD 与结算界面。
+    /// L3.1 起数值与关卡全部来自 ScriptableObject（SO_GameConfig / SO_LevelConfig）；
+    /// L3.2 再把这里的流程改成状态机 + 事件总线。
     /// </summary>
     public sealed class LevelController : MonoBehaviour
     {
-        public enum Phase { MainMenu, Playing, Paused, Result }
+        public enum Phase { MainMenu, Playing, Paused, Result, Error }
 
-        // 13 x 9：# 冰墙  B 可破坏冰砖（暂按障碍处理）  P 玩家  F 水果  E 敌人  . 空地
-        private static readonly string[] DefaultMap =
-        {
-            "#############",
-            "#P.........F#",
-            "#..##..#....#",
-            "#..#B..#.F..#",
-            "#..#...#....#",
-            "#......#..E.#",
-            "#..###.#....#",
-            "#F.....#....#",
-            "#############",
-        };
+        // L3.1：数值与关卡都外置到 Assets/_Project/Config/ 下的 SO 资产，这里只留序列化引用
+        [SerializeField] private SO_GameConfig config = null;
 
         private const float PlayerY = 0.56f;   // 胶囊半高：贴地
         private const float FruitY = 0.42f;
@@ -42,6 +33,9 @@ namespace BadIceCream
         private static bool s_autoStartOnLoad;
 
         public static LevelController Instance { get; private set; }
+
+        /// <summary>全局数值配置（玩家/敌人脚本通过它读移速、节奏等）。</summary>
+        public SO_GameConfig Config => config;
 
         public LevelGrid Grid { get; private set; }
         public PlayerController Player { get; private set; }
@@ -68,10 +62,20 @@ namespace BadIceCream
         {
             Instance = this;
 
-            Grid = new LevelGrid(DefaultMap);
-
             _ui = gameObject.AddComponent<UIRoot>();
             _ui.Build(OnStartClicked, OnQuitClicked, OnPauseClicked, OnResumeClicked, OnRestartClicked, OnBackToMenuClicked);
+
+            // L3.1：先校验配置，任何一条不通过就停在错误界面（Console 同时打 Error），不静默继续
+            List<string> errors = LevelValidator.Validate(config);
+            if (errors.Count > 0)
+            {
+                CurrentPhase = Phase.Error;
+                foreach (string error in errors) Debug.LogError("[Config] " + error);
+                _ui.ShowFatalError("配置校验失败", errors);
+                return;
+            }
+
+            Grid = new LevelGrid(config.levels[0].grid);
 
             CreateMaterials();
             BuildBoard();
@@ -326,14 +330,14 @@ namespace BadIceCream
                 Destroy(_fruits[i].gameObject);
                 _fruits.RemoveAt(i);
 
-                Score += GameConfig.ScorePerFruit;
+                Score += config.scorePerFruit;
                 _ui.Hud.SetScore(Score, true);
                 _ui.Hud.SetFruitCount(RemainingFruits, TotalFruits, true);
                 Debug.Log($"[Level] 吃到水果，剩余 {_fruits.Count}");
 
                 if (_fruits.Count == 0)
                 {
-                    Score += GameConfig.ClearBonus;
+                    Score += config.clearBonus;
                     _ui.Hud.SetScore(Score);
                     Debug.Log("[Level] 全部水果收集完成 —— 过关！");
                     FinishLevel(true);

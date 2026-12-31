@@ -1,0 +1,35 @@
+using UnityEngine;
+
+namespace BadIceCream
+{
+    /// <summary>
+    /// 全局玩法数值配置（L3.1 数据外置）：在 Inspector 里改数值，不用改代码、不用重新编译。
+    /// 资产位置：Assets/_Project/Config/SO_GameConfig.asset；由 Boot 场景中 "Game" 对象的 LevelController.config 引用。
+    /// 启动时由 LevelValidator 校验范围；改完直接 Play 即生效。
+    /// </summary>
+    [CreateAssetMenu(fileName = "SO_GameConfig", menuName = "Bad Ice-Cream/Game Config")]
+    public sealed class SO_GameConfig : ScriptableObject
+    {
+        [Header("玩家")]
+        [Tooltip("玩家走一格用时（秒），越小手感越轻快")]
+        [Min(0.01f)] public float playerMoveSecondsPerCell = 0.12f;
+
+        [Header("敌人")]
+        [Tooltip("敌人每一步之间的间隔（秒），越小追得越紧")]
+        [Min(0.01f)] public float enemyStepInterval = 0.45f;
+
+        [Tooltip("敌人走一格用时（秒），必须 ≤ enemyStepInterval")]
+        [Min(0.01f)] public float enemyMoveDuration = 0.22f;
+
+        [Header("得分")]
+        [Tooltip("吃到 1 个水果的得分")]
+        [Min(0)] public int scorePerFruit = 100;
+
+        [Tooltip("全部水果收集完成后的过关奖励分")]
+        [Min(0)] public int clearBonus = 200;
+
+        [Header("关卡表")]
+        [Tooltip("按顺序配置关卡资产（LV_ 前缀）；当前版本只玩第 1 关，多关推进在后续版本接入")]
+        public SO_LevelConfig[] levels = new SO_LevelConfig[0];
+    }
+}
