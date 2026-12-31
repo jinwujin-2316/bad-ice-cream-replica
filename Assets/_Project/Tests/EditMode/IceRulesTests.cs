@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace BadIceCream
 {
-    /// <summary>功能扩展：空格冰技能规则（造冰墙 / 破冰）的纯逻辑测试。</summary>
+    /// <summary>功能扩展：空格冰技能规则（造冰墙 / 破一整路冰）的纯逻辑测试。</summary>
     public class IceRulesTests
     {
         // 7×5 测试地图：内部全空，方便算射线
@@ -59,18 +59,54 @@ namespace BadIceCream
         }
 
         [Test]
-        public void AdjacentIce_IsBroken_InsteadOfBuilding()
+        public void AdjacentIce_BreaksEntireConsecutiveLine()
         {
             var grid = new LevelGrid(OpenMap);
             grid.SetIce(new Vector2Int(2, 1), true);
             grid.SetIce(new Vector2Int(3, 1), true);
+            grid.SetIce(new Vector2Int(4, 1), true);
 
-            // 玩家 (1,1) 面向右，紧贴的 (2,1) 是冰块 → 只破坏这一块（不连带后面的 (3,1)）
+            // 玩家 (1,1) 面向右，紧贴的 (2,1) 是冰块 → 破坏面前一整路连续冰：(2,1)(3,1)(4,1)
             IceActionResult r = IceRules.Resolve(grid, new Vector2Int(1, 1), new Vector2Int(1, 0));
 
             Assert.AreEqual(IceActionType.Break, r.Type);
-            Assert.AreEqual(new Vector2Int(2, 1), r.Target);
-            Assert.AreEqual(0, r.Cells.Count);
+            CollectionAssert.AreEqual(
+                new[] { new Vector2Int(2, 1), new Vector2Int(3, 1), new Vector2Int(4, 1) },
+                r.Cells);
+            Assert.AreEqual(3, r.Cells.Count);
+        }
+
+        [Test]
+        public void Break_StopsAtGap_DoesNotReachIceBehindIt()
+        {
+            var grid = new LevelGrid(OpenMap);
+            grid.SetIce(new Vector2Int(2, 2), true);
+            grid.SetIce(new Vector2Int(3, 2), true);
+            // (4,2) 是空地（缺口）
+            grid.SetIce(new Vector2Int(5, 2), true);
+
+            // 玩家 (1,2) 面向右：只破坏连续的两格 (2,2)(3,2)，不隔空打到 (5,2)
+            IceActionResult r = IceRules.Resolve(grid, new Vector2Int(1, 2), new Vector2Int(1, 0));
+
+            Assert.AreEqual(IceActionType.Break, r.Type);
+            CollectionAssert.AreEqual(new[] { new Vector2Int(2, 2), new Vector2Int(3, 2) }, r.Cells);
+        }
+
+        [Test]
+        public void Break_StopsAtBoundaryWall()
+        {
+            var grid = new LevelGrid(OpenMap);
+            grid.SetIce(new Vector2Int(4, 1), true);
+            grid.SetIce(new Vector2Int(5, 1), true);
+
+            // 玩家 (1,1) 面向右：连续冰到边界墙 (6,1) 前停止 → 破坏 (4,1)(5,1) 两格（中间 (2,1)(3,1) 是空地）
+            IceActionResult r = IceRules.Resolve(grid, new Vector2Int(1, 1), new Vector2Int(1, 0));
+            Assert.AreEqual(IceActionType.Build, r.Type, "贴紧格 (2,1) 是空地 → 应该走造冰分支，在已有冰 (4,1) 前停止");
+
+            // 换成玩家站在 (3,1) 紧贴 (4,1)
+            r = IceRules.Resolve(grid, new Vector2Int(3, 1), new Vector2Int(1, 0));
+            Assert.AreEqual(IceActionType.Break, r.Type);
+            CollectionAssert.AreEqual(new[] { new Vector2Int(4, 1), new Vector2Int(5, 1) }, r.Cells);
         }
 
         [Test]
@@ -108,6 +144,20 @@ namespace BadIceCream
 
             Assert.AreEqual(IceActionType.Build, r.Type);
             CollectionAssert.AreEqual(new[] { new Vector2Int(1, 2), new Vector2Int(1, 3) }, r.Cells);
+        }
+
+        [Test]
+        public void VerticalFacing_BreaksEntireHorizontalWallAlongColumn()
+        {
+            var grid = new LevelGrid(OpenMap);
+            grid.SetIce(new Vector2Int(3, 2), true);
+            grid.SetIce(new Vector2Int(3, 3), true);
+
+            // 玩家 (3,1) 面向下：破坏竖直方向连续的两块冰
+            IceActionResult r = IceRules.Resolve(grid, new Vector2Int(3, 1), new Vector2Int(0, 1));
+
+            Assert.AreEqual(IceActionType.Break, r.Type);
+            CollectionAssert.AreEqual(new[] { new Vector2Int(3, 2), new Vector2Int(3, 3) }, r.Cells);
         }
     }
 }

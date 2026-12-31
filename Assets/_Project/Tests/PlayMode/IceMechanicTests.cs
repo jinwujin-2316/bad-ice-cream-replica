@@ -125,13 +125,16 @@ namespace BadIceCream.Tests
             Assert.IsFalse(lc.Player.TryStep(dir), "生成的冰墙应挡住玩家移动");
             Assert.AreEqual(dir, lc.Player.Facing, "尝试移动应更新面向");
 
-            // 再按一次：贴紧的冰块被破坏（只破坏这一块）
+            // 再按一次：破坏面前一整路连续冰（刚造出的整排冰墙）
             IceActionResult broken = lc.UseIceAction(lc.Player.Cell, lc.Player.Facing);
             Assert.AreEqual(IceActionType.Break, broken.Type);
-            Assert.AreEqual(front, broken.Target);
-            Assert.IsFalse(lc.Grid.IsIce(front), "贴紧的冰块应被破坏");
-            Assert.AreEqual(before + built.Cells.Count - 1, lc.IceBlockCount);
-            Assert.IsTrue(lc.Grid.IsWalkable(front), "破坏后该格恢复可通行");
+            CollectionAssert.AreEqual(built.Cells, broken.Cells, "应破坏面前整路连续冰块");
+            foreach (Vector2Int cell in built.Cells)
+            {
+                Assert.IsFalse(lc.Grid.IsIce(cell), $"{cell} 的冰块应被破坏");
+                Assert.IsTrue(lc.Grid.IsWalkable(cell), $"{cell} 破坏后应恢复可通行");
+            }
+            Assert.AreEqual(before, lc.IceBlockCount, "整路冰破坏后冰块数量应回到造冰前");
             yield return null;
         }
 
@@ -167,7 +170,7 @@ namespace BadIceCream.Tests
             yield return new WaitForSeconds(lc.Config.iceActionCooldown + 0.12f);
 
             lc.OnIceActionInput();
-            Assert.AreEqual(before + plan.Cells.Count - 1, lc.IceBlockCount, "冷却结束后再按应破坏贴紧的冰块");
+            Assert.AreEqual(before, lc.IceBlockCount, "冷却结束后再按应破坏面前整路冰（刚造的整排）");
         }
     }
 }

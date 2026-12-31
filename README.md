@@ -3,7 +3,7 @@
 > 学习用复刻项目：用 Unity 6 + URP 2D 重做 Nitrome 经典小游戏《Bad Ice-Cream》的核心玩法（网格冰面 / 破冰 / 收集水果 / 躲避敌人）。
 > 不含任何原版美术与音频资源，画面全部使用占位图形，仅用于个人学习与作品集展示。
 
-**当前状态**：`L1.3 – L4.2 已达标` · `L4.3 已交付` → 功能扩展 v1 选关 + 多关推进（用户已实测可行）→ **功能扩展 v2：大地图（去内部墙）+ 冰块实体 + 空格破冰/造冰（待运行验证；122 个测试全绿）**
+**当前状态**：`L1.3 – L4.2 已达标` · `L4.3 已交付` → 功能扩展 v1 选关 + 多关推进（已实测）→ v2 大地图 + 冰块实体 + 空格破冰/造冰 → **功能扩展 v3：敌人被封路时原地巡逻 + 空格破坏面前整路冰（待运行验证；134 个测试全绿）**
 **仓库地址**：<https://github.com/jinwujin-2316/bad-ice-cream-replica>
 
 | 项 | 内容 |
@@ -39,7 +39,7 @@
 | 动作 | 按键 / 入口 |
 | --- | --- |
 | 移动 | WASD / 方向键 |
-| 破冰 / 造冰墙 | `空格`：面向方向紧贴的格子是冰块 → **破坏它**；否则从正前方一路**生成冰墙**到地图边界墙或已有冰块前（遇水果/敌人停在它前面） |
+| 破冰 / 造冰墙 | `空格`：面向方向紧贴的格子是冰块 → **破坏面前一整路连续冰墙**（从贴紧那格起一直到不是冰的格子前，中间有缺口不隔空打）；否则从正前方一路**生成冰墙**到地图边界墙或已有冰块前（遇水果/敌人停在它前面） |
 | 暂停 / 继续 | 顶部 `暂停` 按钮 或 `Esc` |
 | 开始游戏 / 退出游戏 | 主菜单按钮（编辑器里点「退出游戏」= 停止 Play） |
 | 选关 | 主菜单「开始游戏」→ 选关界面点已解锁的关卡（未解锁灰显不可点；`Esc` 返回主菜单） |
@@ -74,7 +74,8 @@
 | 功能 | 硬指标（验收口径） | 状态 | 证据 |
 | --- | --- | --- | --- |
 | 选关 + 多关推进（v1） | 选关界面列出全部关卡（已解锁可点 / 未解锁灰显）；过关解锁下一关并存档；结算可「下一关」；最后一关通关显示「全部通关！」；旧存档 v1 自动迁移不丢最高分 | [x] 用户已实测 | 状态机新增 `LevelSelect`；`Core/ProgressRules`；`SaveData v2` + v1→v2 迁移；`UI/LevelSelectView` |
-| 地图放大去内墙 + 冰块实体 + 空格破冰/造冰（v2） | 4 关放大为 15×11 / 17×11 / 19×13 / 21×13 且**无内部墙**；`B` 与玩家冰墙都是 `IceBlock` 实体；空格：贴紧冰块 → 破坏；前方无冰 → 沿面向铺冰墙到边界墙 / 已有冰块前；冰墙挡住玩家与敌人寻路；连续按空格有冷却 | [ ] 待运行验证 | `LevelGrid` 动态冰层（`SetIce/IsIce/IsWall`）；`Core/IceRules` 纯逻辑；`Gameplay/IceBlock`；`PlayerController.Facing` + 空格；`LevelController.UseIceAction`；`SO_GameConfig.iceActionCooldown=0.2`；相机正交 6.5 / 地面 25×17；**122 测试全绿**（EditMode 107 / PlayMode 15） |
+| 地图放大去内墙 + 冰块实体 + 空格破冰/造冰（v2） | 4 关放大为 15×11 / 17×11 / 19×13 / 21×13 且**无内部墙**；`B` 与玩家冰墙都是 `IceBlock` 实体；空格：贴紧冰块 → 破坏；前方无冰 → 沿面向铺冰墙到边界墙 / 已有冰块前；冰墙挡住玩家与敌人寻路；连续按空格有冷却 | [x] 已交付（用户进入 v3 迭代） | `LevelGrid` 动态冰层（`SetIce/IsIce/IsWall`）；`Core/IceRules`；`Gameplay/IceBlock`；`PlayerController.Facing` + 空格；`LevelController.UseIceAction`；`SO_GameConfig.iceActionCooldown=0.2`；相机正交 6.5 / 地面 25×17 |
+| 敌人封路巡逻 + 破整路冰（v3） | 敌人 BFS 找不到通往玩家的路（被冰墙/墙封死）时改为原地**左右优先、走不动再上下**巡逻，遇尽头/新冰掉头，路恢复立刻重新追击；空格破冰改为破坏面前**一整路连续冰块**（从贴紧起，遇缺口/非冰停止） | [ ] 待运行验证 | `Core/PatrolRules`（`TryActivate / NextStep / Reset` 纯函数）；`EnemyAI` 每步先 BFS 再巡逻并打 `[Enemy]` 切换日志；`IceRules` Break 返回整条连续冰格；**134 测试全绿**（EditMode 119 / PlayMode 15） |
 
 **定级记录**
 
@@ -102,6 +103,7 @@
 | 2026-12-31 | 功能扩展 v1 待运行验证 | 状态机加 `LevelSelect`、进度规则 `ProgressRules`、存档 v2 + v1 迁移、选关界面、HUD 关卡名、结算「下一关/全部通关」；**111 测试全绿**（EditMode 99 / PlayMode 12） | 用户 Play 走一遍 选关→过关→下一关→存档重进 |
 | 2026-12-31 | **功能扩展 v1 用户实测可行** | 用户反馈「可行，打不过第四关」→ 选关、过关推进、解锁均正常 | 进入功能扩展 v2 |
 | 2026-12-31 | 功能扩展 v2 待运行验证 | 4 关放大且无内部墙；冰块实体 + 空格破冰/造冰（`IceRules` 7 例、PlayMode 冰块测试 3 例）；求解器复算 15→21→30→34 步、par 改 18/25/35/40；**122 测试全绿**（EditMode 107 / PlayMode 15） | 用户在 Unity 里试玩：空格造冰墙挡敌人、贴冰按空格破冰、大地图观感 |
+| 2026-12-31 | 功能扩展 v3 待运行验证 | 敌人封路改原地左右/上下巡逻（`PatrolRules` 9 例）、空格破冰改破坏面前整路连续冰（`IceRules` 更新 10 例、PlayMode 同步）；**134 测试全绿**（EditMode 119 / PlayMode 15） | 用户试玩：冰墙封路看敌人巡逻、破冰后恢复追击、空格破整排冰 |
 
 ---
 
@@ -121,7 +123,7 @@
 
 ### 测试
 
-`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（现有 122 个用例全部通过，详见第 7 节；命令行跑法也在第 7 节）
+`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（现有 134 个用例全部通过，详见第 7 节；命令行跑法也在第 7 节）
 
 ### 打包
 
@@ -171,12 +173,12 @@ DEVLOG.md                   # 开发日志（按迭代追加）
 
 **当前实际情况**（2026-12-31）：
 - `Assets/_Project/Scenes/Boot.unity`（Build Settings 唯一场景）：`Main Camera`（正交，Euler X=60°，**Size 6.5**，实色背景）；`Ground`（Plane **25×17** 单位，`M_Ground` 材质）；`Directional Light`、`Global Volume`、`Game`（挂 `LevelController`，运行时按关卡地图生成棋盘与实体）
-- `Assets/_Project/Scripts/Gameplay/`：`LevelGrid`（纯 C# 地图解析/坐标换算/可通行判断 + **动态冰层** `SetIce/IsIce/IsWall`，玩家、敌人、寻路共用）、`LevelController`（校验配置 → 按 `SO_LevelConfig.grid` 生成地板/墙 → 生成并管理实体 → **冰技能 `UseIceAction`：破冰/造冰墙并同步冰层** → 流程交由 `GameStateMachine`，对外只发事件、只订阅请求，不引用界面）、`PlayerController`（WASD/方向键网格移动 + **面向 `Facing`** + 空格触发冰技能）、`Fruit`（占位球体 + 悬浮动画）、`EnemyAI`（按间隔用 BFS 最短路朝玩家走一格，冰墙会改变/阻断它的路）、`IceBlock`（**冰块实体**：地图 'B' 与玩家造冰墙共用，生成弹出动画）
-- `Assets/_Project/Scripts/Core/`：`GameEvents`（强类型事件结构 + `GameState`（含 `LevelSelect`）/ `GameRequestType`（含 `StartLevel` / `NextLevel` / `BackToLevelSelect`））、`GameEventBus`（订阅/发布 + 最近 50 条事件流水，`DumpRecentTrace`）、`GameStateMachine`（状态白名单迁移）、`ScoreRules`（得分纯函数，便于单测）、`ProgressRules`（多关推进纯函数：解锁 / 每关最高分 / 过关记账）、`IceRules`（**空格冰技能纯逻辑**：贴紧冰 → Break；否则 Build 一条冰墙到墙/冰/角色前）、`LevelSolver`（L4 关卡可解性 BFS 求解器：最少步数 / 状态数 / 耗时 / 路线）、`GridPathfinder`（L4.3 从 EnemyAI 抽出的 BFS 寻路，供敌人与性能基准共用）
+- `Assets/_Project/Scripts/Gameplay/`：`LevelGrid`（纯 C# 地图解析/坐标换算/可通行判断 + **动态冰层** `SetIce/IsIce/IsWall`，玩家、敌人、寻路共用）、`LevelController`（校验配置 → 按 `SO_LevelConfig.grid` 生成地板/墙 → 生成并管理实体 → **冰技能 `UseIceAction`：破冰/造冰墙并同步冰层** → 流程交由 `GameStateMachine`，对外只发事件、只订阅请求，不引用界面）、`PlayerController`（WASD/方向键网格移动 + **面向 `Facing`** + 空格触发冰技能）、`Fruit`（占位球体 + 悬浮动画）、`EnemyAI`（按间隔用 BFS 最短路朝玩家走一格；**追击路线被冰墙/墙封死时改用 `PatrolRules` 原地左右/上下巡逻，路恢复立刻重新追击**）、`IceBlock`（**冰块实体**：地图 'B' 与玩家造冰墙共用，生成弹出动画）
+- `Assets/_Project/Scripts/Core/`：`GameEvents`（强类型事件结构 + `GameState`（含 `LevelSelect`）/ `GameRequestType`（含 `StartLevel` / `NextLevel` / `BackToLevelSelect`））、`GameEventBus`（订阅/发布 + 最近 50 条事件流水，`DumpRecentTrace`）、`GameStateMachine`（状态白名单迁移）、`ScoreRules`（得分纯函数，便于单测）、`ProgressRules`（多关推进纯函数：解锁 / 每关最高分 / 过关记账）、`IceRules`（**空格冰技能纯逻辑**：贴紧冰 → Break 破坏面前一整路连续冰；否则 Build 一条冰墙到墙/冰/角色前）、`PatrolRules`（**敌人封路巡逻纯逻辑**：左右优先→上下，遇堵掉头/换轴/停下）、`LevelSolver`（L4 关卡可解性 BFS 求解器：最少步数 / 状态数 / 耗时 / 路线）、`GridPathfinder`（L4.3 从 EnemyAI 抽出的 BFS 寻路，供敌人与性能基准共用）
 - `Assets/_Project/Editor/`：`LevelSolverMenu`（菜单 `Tools > Bad Ice-Cream > 关卡可解性校验` / `生成关卡可解性报告`；批处理 `BadIceCream.EditorTools.LevelSolverMenu.GenerateReport` / `RunAllLevels`）、`PerfBenchmark`（菜单 `性能基准（求解器 + 敌人寻路）`；批处理 `BadIceCream.EditorTools.PerfBenchmark.RunBenchmark`；写 `docs/reports/perf-benchmark.md`）
 - `Assets/_Project/Scripts/Save/`：`SaveData`（v2：version / bestScore / clearCount / highestUnlocked / levelBestScores）、`SaveService`（`persistentDataPath/save.json` 读写；v1→v2 自动迁移；无法识别的版本/损坏文件回退默认值并打 Warning；`OverridePath` 供测试）
 - 程序集：`Scripts/Game.Runtime.asmdef`、`Tests/EditMode/Game.Tests.EditMode.asmdef`、`Tests/PlayMode/Game.Tests.PlayMode.asmdef`
-- `Assets/_Project/Tests/`：`EditMode/` 10 个测试类 107 例（数值 / 校验 / 状态机 / 事件总线 / 网格（含动态冰层）/ 存档 / 关卡求解 / 敌人寻路 / 多关推进 / 冰技能规则 `IceRulesTests`），`PlayMode/` 3 个测试类 15 例（`BootFlowTests` 10 例：主菜单→选关→开始→暂停/继续→过关写档与解锁→重来重置→下一关→最后一关全部通关→锁定关拒绝→被抓→回主菜单/回选关；`SolverReplayTests` 2 例；`IceMechanicTests` 3 例：初始冰块实体与冰层一致、造冰墙到边界/冰前并可破贴紧冰、空格入口冷却与状态守卫）
+- `Assets/_Project/Tests/`：`EditMode/` 11 个测试类 119 例（数值 / 校验 / 状态机 / 事件总线 / 网格（含动态冰层）/ 存档 / 关卡求解 / 敌人寻路 / 多关推进 / 冰技能规则 `IceRulesTests` / 敌人巡逻 `PatrolRulesTests`），`PlayMode/` 3 个测试类 15 例（`BootFlowTests` 10 例：主菜单→选关→开始→暂停/继续→过关写档与解锁→重来重置→下一关→最后一关全部通关→锁定关拒绝→被抓→回主菜单/回选关；`SolverReplayTests` 2 例；`IceMechanicTests` 3 例：初始冰块实体与冰层一致、造冰墙到边界/冰前并可破整路冰、空格入口冷却与状态守卫）
 - `docs/`：`ROADMAP.md`、`tech-review.md`（L4 一页技术复盘 + 3 层追问速答）、`reports/level-solvability.md`、`reports/level-curve.svg`、`reports/perf-benchmark.md`、`media/demo-60s.mp4`
 - `Assets/_Project/Scripts/UI/`：`UiKit`（统一配色/字号/锚点 + 文本、按钮、卡片工厂）、`UIRoot`（建 Canvas/EventSystem、持有五个视图、**订阅事件切界面、把按钮点击翻成 `GameRequestEvent`**，不认识 `LevelController`）、`MainMenuView`（开始游戏/退出/历史最高分+通关进度）、`LevelSelectView`（选关：已解锁可点、未解锁灰显、显示每关最高分与已通关数）、`HudView`（顶部条：剩余水果 / 关卡名与进度 / 得分 / 暂停按钮）、`PauseView`（继续/重新开始/返回主菜单）、`ResultView`（过关/被抓住/全部通关标题 + 得分/本关最高分 + 下一关/重来/选择关卡/返回主菜单）、`ErrorView`（配置校验失败面板）
 - `Assets/_Project/Scripts/Config/`：`SO_GameConfig`（全局数值 + 关卡表）、`SO_LevelConfig`（单关字符地图）、`LevelValidator`（L3.1 校验：坏配置给出关卡 ID + 行列 + 原因的报错）
@@ -309,7 +311,7 @@ flowchart LR
 - 编辑器：`Window > General > Test Runner` → EditMode / PlayMode → `Run All`
 - 命令行：`Unity.exe -batchmode -runTests -testPlatform EditMode -projectPath <项目目录> -testResults Logs/editmode-results.xml`（PlayMode 把 `EditMode` 换成 `PlayMode`，建议去掉 `-nographics`）
 
-**当前 122 个用例全部通过**（2026-12-31 批处理实测：EditMode 107/107，PlayMode 15/15）
+**当前 134 个用例全部通过**（2026-12-31 批处理实测：EditMode 119/119，PlayMode 15/15）
 
 | 测试类 | 类型 | 覆盖内容 | 用例数 |
 | --- | --- | --- | --- |
@@ -320,11 +322,12 @@ flowchart LR
 | `LevelGridTests` | 边界条件 | 地图解析（尺寸/出生点/水果/敌人）、可通行规则（墙/冰砖/越界）、**运行时冰层 SetIce 阻挡/恢复/IsWall/越界忽略**、格子↔世界坐标、坏地图抛异常 | 5 |
 | `SaveServiceTests` | 存档 | 缺档默认值、读写往返（含多关进度字段）、覆盖写、**v1→v2 迁移保留最高分/通关次数**、旧版本忽略、损坏 JSON 回退、负值钳制（含进度字段）、空数据保护、写出的 JSON 含当前版本与进度字段 | 13 |
 | `ProgressRulesTests` | 多关推进（功能扩展） | 修整对齐/裁剪/越界钳制、新档只解锁第 1 关、首通记录+解锁下一关、低分不算新纪录但计通关、高分刷新全局与本关纪录、最后一关不越界解锁、`HasNextLevel` 边界、空存档安全 | 10 |
-| `IceRulesTests` | 冰技能规则（功能扩展） | 造冰延伸到边界墙；遇已有冰停止不覆盖；遇水果/敌人停在它前面；贴紧冰 → 只破坏这一块；对墙/越界/零方向无动作；竖向生成；空网格安全 | 7 |
+| `IceRulesTests` | 冰技能规则（功能扩展） | 造冰延伸到边界墙；遇已有冰停止不覆盖；遇水果/敌人停在它前面；贴紧冰 → **破坏一整路连续冰**；中间缺口不隔空打；到边界墙停止；对墙/越界/零方向无动作；竖向造冰 / 竖向破整列冰；空网格安全 | 10 |
+| `PatrolRulesTests` | 敌人巡逻（功能扩展） | 双轴都通时优先左右；单侧堵死时取可走侧方向；水平不通自动改上下；沿通道来回掉头（横/竖）；前方新冰会掉头；当前轴封死换另一轴；四面封死停在原地；Reset 后可重新巡逻；空网格安全 | 9 |
 | `LevelSolverTests` | 关卡可解性（L4） | 两水果最少 6 步且路线逐步合法、同输入结果确定、不可解上报、状态上限如实上报、路过水果自动收集、冰砖视为墙、非法输入说明、**配置里的全部关卡可解** | 8 |
 | `BootFlowTests` | 对局流程（PlayMode） | 启动进主菜单；开始游戏进选关→点第 1 关开局；暂停/继续（含暂停中重复暂停）；吃完水果过关写档（含 `highestUnlocked` / 本关最高分）+ 重来重置；**过关→下一关加载第 2 关**；**最后一关过关标记「全部通关」且下一关不重载**；锁定/越界关卡被拒绝；被抓不写档；返回主菜单 / 回选关 | 10 |
 | `SolverReplayTests` | 验证闭环（PlayMode） | 求解器最优路线交给真实 `PlayerController.TryStep` 逐格执行（无敌人）：**实测步数 = 理论最少步数、得分 = 满分**；配置里全部关卡可解 | 2 |
-| `IceMechanicTests` | 冰块机制（PlayMode） | 初始 `B` 生成等量 `IceBlock` 实体且不可通行；空格造冰墙与规则判定一致、阻断玩家移动（更新面向）、再按破坏贴紧冰恢复通行；空格入口冷却生效、非游玩状态无效 | 3 |
+| `IceMechanicTests` | 冰块机制（PlayMode） | 初始 `B` 生成等量 `IceBlock` 实体且不可通行；空格造冰墙与规则判定一致、阻断玩家移动（更新面向）、再按**破坏整路冰**恢复通行；空格入口冷却生效、非游玩状态无效 | 3 |
 | `GridPathfinderTests` | 敌人寻路（L4.3） | 直走走廊、横墙绕行、不可达返回 null、同格/墙体/空网格返回 null、真实关卡上第一步让曼哈顿距离严格减小 | 5 |
 
 > **跑测试时 Console 看到 1 条红 Error + 2 条黄 Warning 是正常现象**：分别是 `GameEventBusTests` 故意让订阅者抛异常（验证异常隔离，`LogAssert.Expect` 捕获）与 `SaveServiceTests` 的坏档 / 旧版本用例（验证回退默认值 + Warning）。Test Runner 仍全绿；正常 Play 游戏时不会出现。
@@ -402,7 +405,7 @@ flowchart LR
 
 ## 11. 已知问题
 
-- [ ] 被抓一次即失败（无命数）；空格冰技能已实现（破冰/造冰），但没有冰封水果、没有冰技能音效/特效（仅生成弹出动画）
+- [ ] 被抓一次即失败（无命数）；空格冰技能已实现（破整路冰/造冰墙），但没有冰封水果、没有冰技能音效/特效（仅生成弹出动画）；敌人只有在通往玩家的路**完全被封死（BFS 无解）**时才进入巡逻，巡逻沿当前通道直到障碍折返
 - [ ] 关卡可解性求解器不建模敌人与冰技能（`B` 按障碍、不计破冰/造冰）；敌人与冰技能建模在后续版本再做
 - [ ] 存档只记录最高分 / 通关次数 / 每关最高分 / 解锁进度（没有设置项）；选关界面用固定 2 列/3 列布局，关卡超过 6 个需要调整布局
 - [ ] 界面全部用代码构建（无 Prefab），HUD 字体动态取系统字体（换到无中文字体的机器会变方块）

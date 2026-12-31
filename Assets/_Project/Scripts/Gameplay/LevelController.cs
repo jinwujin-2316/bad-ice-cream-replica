@@ -17,6 +17,7 @@ namespace BadIceCream
     ///      切关 / 重来 / 回菜单沿用「重载场景」：用静态标记告诉新场景「加载哪一关、直接进哪个状态」。
     ///   6. 功能扩展（冰块机制）：地图 'B' 与玩家空格生成的冰墙都是 IceBlock 实体；规则判定在纯逻辑 IceRules，
     ///      本类负责生成/销毁实体并同步 LevelGrid 的冰层（玩家移动、敌人 BFS 寻路自动把冰当障碍）。
+    ///      空格破冰会破坏面前一整路连续冰墙；敌人追击路线被冰墙封死时由 PatrolRules 驱动原地左右/上下巡逻。
     /// </summary>
     public sealed class LevelController : MonoBehaviour
     {
@@ -462,8 +463,11 @@ namespace BadIceCream
             switch (result.Type)
             {
                 case IceActionType.Break:
-                    if (!DestroyIceBlock(result.Target)) return IceActionResult.Empty;
-                    Debug.Log($"[Ice] 破坏冰块（{result.Target.x}, {result.Target.y}）");
+                    int broken = 0;
+                    foreach (Vector2Int cell in result.Cells)
+                        if (DestroyIceBlock(cell)) broken++;
+                    if (broken == 0) return IceActionResult.Empty;
+                    Debug.Log($"[Ice] 破坏冰墙 {broken} 格（从 ({result.Cells[0].x}, {result.Cells[0].y}) 起）");
                     break;
 
                 case IceActionType.Build:
