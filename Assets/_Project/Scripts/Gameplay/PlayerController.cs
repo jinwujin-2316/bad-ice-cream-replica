@@ -52,7 +52,7 @@ namespace BadIceCream
                 return;
             }
 
-            if (!InputEnabled || _controller.IsFinished) return;
+            if (!InputEnabled || !_controller.IsPlaying) return;
 
             Vector2Int dir = ReadDirection();
             if (dir == Vector2Int.zero) return;

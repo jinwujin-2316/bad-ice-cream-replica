@@ -40,7 +40,7 @@ namespace BadIceCream
 
         private void Update()
         {
-            if (_controller == null || _controller.IsFinished) return;
+            if (_controller == null || !_controller.IsPlaying) return;
 
             if (_moving)
             {

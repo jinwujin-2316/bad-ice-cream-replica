@@ -6,14 +6,17 @@ using UnityEngine.SceneManagement;
 namespace BadIceCream
 {
     /// <summary>
-    /// 关卡入口（挂在本场景的 "Game" 对象上）：
-    ///   1. 读写死的地图字符串，用占位方块拼出地板 / 冰墙 / 冰块；
+    /// 关卡与流程入口（挂在场景的 "Game" 对象上）：
+    ///   1. 读代码里写死的 13×9 地图，用占位方块拼出地板 / 冰墙 / 冰块；
     ///   2. 生成三个实体：玩家、水果、敌人；
-    ///   3. 判定吃水果 / 过关 / 被抓，驱动 HUD 显示得分与结算横幅，结算后按 R 重开。
-    /// 后续：L2 加主菜单与暂停；L3.1 地图与数值挪到 ScriptableObject；L3.2 换成状态机 + 事件总线。
+    ///   3. 管流程：主菜单 → 游玩 ⇄ 暂停 → 结算（重来 / 返回主菜单）；
+    ///   4. 判定吃水果 / 过关 / 被抓，驱动 HUD 与结算界面。
+    /// 后续：L3.1 地图与数值挪到 ScriptableObject；L3.2 把这里的流程改成状态机 + 事件总线。
     /// </summary>
     public sealed class LevelController : MonoBehaviour
     {
+        public enum Phase { MainMenu, Playing, Paused, Result }
+
         // 13 x 9：# 冰墙  B 可破坏冰砖（暂按障碍处理）  P 玩家  F 水果  E 敌人  . 空地
         private static readonly string[] DefaultMap =
         {
@@ -35,19 +38,24 @@ namespace BadIceCream
         private const int ScorePerFruit = 100;
         private const int ClearBonus = 200;
 
+        // 重来 = 重载场景；用静态标记告诉新场景「加载后直接开玩，不要回主菜单」
+        private static bool s_autoStartOnLoad;
+
         public static LevelController Instance { get; private set; }
 
         public LevelGrid Grid { get; private set; }
         public PlayerController Player { get; private set; }
         public EnemyAI[] Enemies { get; private set; }
-        public HudController Hud { get; private set; }
+
+        public Phase CurrentPhase { get; private set; }
+        public bool IsPlaying => CurrentPhase == Phase.Playing;
 
         public int TotalFruits { get; private set; }
         public int RemainingFruits => _fruits.Count;
         public int Score { get; private set; }
-        public bool IsFinished { get; private set; }
 
         private readonly List<Fruit> _fruits = new List<Fruit>();
+        private UIRoot _ui;
         private Material _floorLightMat;
         private Material _floorDarkMat;
         private Material _wallMat;
@@ -59,27 +67,137 @@ namespace BadIceCream
         private void Awake()
         {
             Instance = this;
+
             Grid = new LevelGrid(DefaultMap);
-            Hud = gameObject.AddComponent<HudController>();
+
+            _ui = gameObject.AddComponent<UIRoot>();
+            _ui.Build(OnStartClicked, OnQuitClicked, OnPauseClicked, OnResumeClicked, OnRestartClicked, OnBackToMenuClicked);
+
             CreateMaterials();
             BuildBoard();
             SpawnEntities();
 
             TotalFruits = _fruits.Count;
-            Hud.SetFruitCount(RemainingFruits, TotalFruits);
-            Hud.SetScore(Score);
-        }
 
-        private void Update()
-        {
-            // L1.3：结算后按 R 重开。直接重载当前场景，所有状态自然回到初始值。
-            if (IsFinished && Input.GetKeyDown(KeyCode.R))
-                SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+            if (s_autoStartOnLoad)
+            {
+                s_autoStartOnLoad = false;
+                EnterPlaying();
+            }
+            else
+            {
+                EnterMainMenu();
+            }
         }
 
         private void OnDestroy()
         {
             if (Instance == this) Instance = null;
+        }
+
+        private void Update()
+        {
+            // Esc：游玩 ⇄ 暂停；结算后按 R 快速重来
+            if (Input.GetKeyDown(KeyCode.Escape))
+            {
+                if (CurrentPhase == Phase.Playing) PauseGame();
+                else if (CurrentPhase == Phase.Paused) ResumeGame();
+                return;
+            }
+
+            if (CurrentPhase == Phase.Result && Input.GetKeyDown(KeyCode.R))
+                Restart();
+        }
+
+        // ---------- 流程：主菜单 → 游玩 ⇄ 暂停 → 结算 ----------
+
+        private void EnterMainMenu()
+        {
+            CurrentPhase = Phase.MainMenu;
+            Time.timeScale = 1f;
+            Player.InputEnabled = false;
+            _ui.Hud.Hide();
+            _ui.Pause.Hide();
+            _ui.Result.Hide();
+            _ui.MainMenu.Show();
+        }
+
+        private void EnterPlaying()
+        {
+            CurrentPhase = Phase.Playing;
+            Time.timeScale = 1f;
+            _ui.MainMenu.Hide();
+            _ui.Pause.Hide();
+            _ui.Result.Hide();
+            _ui.Hud.Show();
+            _ui.Hud.SetFruitCount(RemainingFruits, TotalFruits);
+            _ui.Hud.SetScore(Score);
+            Player.InputEnabled = true;
+        }
+
+        private void PauseGame()
+        {
+            if (CurrentPhase != Phase.Playing) return;
+            CurrentPhase = Phase.Paused;
+            Time.timeScale = 0f;          // 冻结敌人 / 水果浮动 / 计时
+            Player.InputEnabled = false;
+            _ui.Pause.Show();
+        }
+
+        private void ResumeGame()
+        {
+            if (CurrentPhase != Phase.Paused) return;
+            CurrentPhase = Phase.Playing;
+            Time.timeScale = 1f;
+            Player.InputEnabled = true;
+            _ui.Pause.Hide();
+        }
+
+        private void FinishLevel(bool win)
+        {
+            if (CurrentPhase != Phase.Playing) return;
+            CurrentPhase = Phase.Result;
+            Time.timeScale = 1f;
+            Player.InputEnabled = false;
+            _ui.Pause.Hide();
+            _ui.Result.Show(win, Score);
+        }
+
+        // ---------- 按钮 / 快捷键回调 ----------
+
+        private void OnStartClicked() { if (CurrentPhase == Phase.MainMenu) EnterPlaying(); }
+
+        private void OnQuitClicked() { QuitGame(); }
+
+        private void OnPauseClicked() { PauseGame(); }
+
+        private void OnResumeClicked() { ResumeGame(); }
+
+        private void OnRestartClicked() { Restart(); }
+
+        private void OnBackToMenuClicked() { BackToMainMenu(); }
+
+        private void Restart()
+        {
+            Time.timeScale = 1f;
+            s_autoStartOnLoad = true;
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        }
+
+        private void BackToMainMenu()
+        {
+            Time.timeScale = 1f;
+            s_autoStartOnLoad = false;
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        }
+
+        private static void QuitGame()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
         }
 
         // ---------- 场景搭建 ----------
@@ -152,14 +270,14 @@ namespace BadIceCream
             Enemies = enemies.ToArray();
         }
 
-        // ---------- 玩法判定（L1 只打日志） ----------
+        // ---------- 玩法判定 ----------
 
         public void OnPlayerEnteredCell(Vector2Int cell, PlayerController player)
         {
-            if (IsFinished) return;
+            if (CurrentPhase != Phase.Playing) return;
 
             CollectFruitAt(cell);
-            if (IsFinished) return;
+            if (CurrentPhase != Phase.Playing) return;
 
             if (Enemies != null)
             {
@@ -176,7 +294,7 @@ namespace BadIceCream
 
         public void OnEnemyEnteredCell(Vector2Int cell, EnemyAI enemy)
         {
-            if (IsFinished) return;
+            if (CurrentPhase != Phase.Playing) return;
             if (Player != null && Player.Cell == cell) OnPlayerCaught();
         }
 
@@ -190,18 +308,16 @@ namespace BadIceCream
                 _fruits.RemoveAt(i);
 
                 Score += ScorePerFruit;
-                Hud.SetScore(Score, true);
-                Hud.SetFruitCount(RemainingFruits, TotalFruits, true);
+                _ui.Hud.SetScore(Score, true);
+                _ui.Hud.SetFruitCount(RemainingFruits, TotalFruits, true);
                 Debug.Log($"[Level] 吃到水果，剩余 {_fruits.Count}");
 
                 if (_fruits.Count == 0)
                 {
-                    IsFinished = true;
-                    Player.InputEnabled = false;
                     Score += ClearBonus;
-                    Hud.SetScore(Score);
-                    Hud.ShowBanner("过关！");
+                    _ui.Hud.SetScore(Score);
                     Debug.Log("[Level] 全部水果收集完成 —— 过关！");
+                    FinishLevel(true);
                 }
                 return;
             }
@@ -209,11 +325,9 @@ namespace BadIceCream
 
         public void OnPlayerCaught()
         {
-            if (IsFinished) return;
-            IsFinished = true;
-            Player.InputEnabled = false;
-            Hud.ShowBanner("被抓住了！");
+            if (CurrentPhase != Phase.Playing) return;
             Debug.Log("[Level] 被敌人抓到 —— 失败！");
+            FinishLevel(false);
         }
 
         // ---------- 占位资源 ----------

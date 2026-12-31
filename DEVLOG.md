@@ -182,3 +182,47 @@
 ### 下一步
 - 用户退出 Play → 等编译 → 再次 Play 验证 L1.2 / L1.3
 - 通过后进入 **L2.1 界面成体系**：主菜单 / HUD / 暂停 / 结算四个界面分离，统一命名与配色
+
+---
+
+## 2026-12-31 · [L1.3 达标 → L2.1 待运行验证] 四界面成体系：主菜单 / HUD / 暂停 / 结算
+
+**目标**：L2.1「主界面 / 战斗界面 / 结算界面分离且布局规整，命名统一」，并把流程做成 主菜单 → 游玩 ⇄ 暂停 → 结算。
+
+**提交**：`feat: 拆分四套界面（主菜单/HUD/暂停/结算），统一 UiKit 风格与流程`
+
+### 做了什么
+- 删除旧 `HudController.cs`，新建 `Assets/_Project/Scripts/UI/`：
+  - `UiKit.cs`：冰面主题配色（深蓝卡片 + 冰蓝描边 + 正/负色）、系统字体加载、`CreateCanvas / CreateCard / CreateText / CreateButton / CreateFullScreen` 构件工厂；参考分辨率 1920×1080
+  - `UIRoot.cs`：建 Canvas 与 EventSystem（`StandaloneInputModule`），持有四视图并把按钮回调转给 `LevelController`
+  - `MainMenuView.cs`：标题 + 操作提示 + 开始游戏 / 退出游戏 + 版本号
+  - `HudView.cs`：顶部半透明信息条：左 `剩余水果 x/3`、右 `得分`、最右 `暂停` 按钮；保留数字弹动
+  - `PauseView.cs`：`已暂停` + 继续游戏 / 重新开始 / 返回主菜单
+  - `ResultView.cs`：`过关！` 或 `被抓住了！`（正/负色）+ 最终得分 + 重来 / 返回主菜单
+- `LevelController` 新增流程状态 `Phase { MainMenu, Playing, Paused, Result }`：
+  - 场景加载后默认进主菜单（棋盘与实体已在背后生成，HUD 隐藏、玩家不可操作）
+  - 开始游戏 → 游玩；Esc 或暂停按钮 → 暂停（`Time.timeScale = 0` 冻结敌人/水果/玩家）；继续 → 恢复
+  - 过关 / 被抓 → Result 界面；重来（按钮或 R）→ `s_autoStartOnLoad = true` 后重载场景并直接开玩；返回主菜单 → 重载场景回菜单
+  - 所有按钮回调都有阶段守卫（如暂停中重复点开始无效），防连点
+- `PlayerController` / `EnemyAI` 的停止条件由 `IsFinished` 改为 `!IsPlaying`（菜单/暂停/结算时都不动）
+
+### 关键决定与取舍
+- **UI 仍用代码构建，不建 Prefab**：手写 uGUI Prefab 的 YAML（锚点、Button 持久化回调）容易出错；代码版的分层是「UiKit 构件 → 四个 View → UIRoot 总管」，结构清晰且改布局只需改常量。代价：不能在 Scene 里拖控件，需要 Prefab 的规范在后续做 Player/Fruit/Enemy 预制体时再落地
+- **重开 / 回主菜单 = 重载场景**：状态绝不残留，最稳；缺点是有加载停顿，L3.2 换状态机后可改成不重载的快速重置
+- **暂停用 `Time.timeScale = 0` + 逻辑层 `IsPlaying` 双重约束**：既冻结动画，也避免误触输入；UI 用 `unscaledDeltaTime` 不受影响
+- **EventSystem 运行时创建**：场景里没有，按钮就点不动；用旧版 `StandaloneInputModule`，因为工程输入设置是 Both
+- **退出按钮**：编辑器里调用 `EditorApplication.isPlaying = false`（停 Play），打包后调用 `Application.Quit()`
+
+### 验证
+- [x] **手动编译校验**：Unity 编辑器当时开着无法跑 batchmode，改用 Unity 自带 Roslyn 直接编译检查——`dotnet.exe …/csc.dll` 引用 `NetStandard 2.1` + `Managed/UnityEngine/*.dll` + `Library/ScriptAssemblies/UnityEngine.UI.dll` 编译全部 `Assets/_Project/Scripts/*/*.cs`：**exit 0，0 error 0 warning**
+- [x] 新增 7 个 `.meta` GUID 均为 32 位（已 awk 校验）
+- [ ] **待运行确认**（需要在 Unity 里 Play）：
+  1. 进 Play 先看到主菜单（标题、开始游戏、退出游戏），此时敌人不动、玩家不能走
+  2. 点「开始游戏」→ 菜单消失、顶部条出现；点「暂停」或按 Esc → 敌人停住、出现暂停面板；「继续游戏」→ 恢复
+  3. 暂停面板点「重新开始」→ 直接开局（不回主菜单）；点「返回主菜单」→ 回到主菜单
+  4. 过关 / 被抓 → 结算面板显示标题与最终得分；点「重来」或按 R 直接再来
+  5. 主菜单点「退出游戏」→ 编辑器停止 Play；Console 无红色报错
+
+### 下一步
+- 验证 L2.1；随后做 **L2.2 流程稳定**：连点测试、暂停中按 Esc/连点、快速重开 5 次、60 秒无剪辑演示视频
+- 再进 L2.3：数值集中管理 + 打包 + README 补运行说明
