@@ -10,7 +10,9 @@ namespace BadIceCream
     ///   · **冲锋**：朝玩家方向连续快速移动 chargeCells 格（每格补间/间隔取 chargeStepDuration，比平时快得多）；
     ///     中途追不到（BFS 无解）会中断冲锋；
     ///   · **技能冷却**：一次冲锋结束（走满 chargeCells 格或中断）后进入 chargeCooldown 秒冷却，
-    ///     冷却期间不能再次冲锋，只能照常巡逻；冷却结束后若又看见玩家可再次冲锋。
+    ///     冷却期间不能再次冲锋，只能照常巡逻；冷却结束后若又看见玩家可再次冲锋；
+    ///   · **冲锋后沿冲锋方向继续巡逻**（v5.1 修正）：冲锋结束回到巡逻时，巡逻轴/朝向取「最后一步冲锋的方向」，
+    ///     不会因为之前默认左右巡逻而立刻掉头往回走——玩家在它后面被冲一下之后，它会继续朝那边巡过去。
     /// </summary>
     public sealed class SentryBrain : IEnemyBrain
     {
@@ -25,6 +27,8 @@ namespace BadIceCream
         private int _chargeRemaining;
         private float _cooldownRemaining;
         private bool _chargingStep;
+        /// <summary>最近一次冲锋的移动方向（单位轴向量，如 (1,0)/(-1,0)/(0,1)/(0,-1)）。</summary>
+        private Vector2Int _lastChargeDir;
 
         public SentryBrain(SO_EnemyConfig config)
         {
@@ -68,13 +72,16 @@ namespace BadIceCream
                 Vector2Int? step = GridPathfinder.FindNextStep(ctx.Grid, ctx.Cell, ctx.PlayerCell);
                 if (step != null)
                 {
+                    RememberChargeDirection(ctx.Cell, step.Value);
                     _chargeRemaining--;
                     _chargingStep = true;
-                    if (_chargeRemaining == 0) _cooldownRemaining = _chargeCooldown;
+                    if (_chargeRemaining == 0) FinishCharge();
                     return step;
                 }
+                // 冲锋被打断：记住的方向继续巡逻（遇到障碍自然掉头），并进入冷却
                 _chargeRemaining = 0;
                 _cooldownRemaining = _chargeCooldown;
+                PatrolAlongChargeDirection();
             }
 
             // 2) 不在冲锋/冷却中，且四个方向任一方看见玩家 → 发动冲锋
@@ -83,10 +90,11 @@ namespace BadIceCream
                 Vector2Int? step = GridPathfinder.FindNextStep(ctx.Grid, ctx.Cell, ctx.PlayerCell);
                 if (step != null)
                 {
+                    RememberChargeDirection(ctx.Cell, step.Value);
                     _chargingStep = true;
                     _chargeRemaining = _chargeCells - 1;
-                    if (_chargeRemaining == 0) _cooldownRemaining = _chargeCooldown;
                     _patrol.Reset();
+                    if (_chargeRemaining == 0) FinishCharge();
                     return step;
                 }
             }
@@ -103,7 +111,43 @@ namespace BadIceCream
             _chargeRemaining = 0;
             _cooldownRemaining = 0f;
             _chargingStep = false;
+            _lastChargeDir = Vector2Int.zero;
             _patrol.Reset();
+        }
+
+        /// <summary>记录这一步冲锋的移动方向（取单位轴向；BFS 走的是直线，但只取符号更稳）。</summary>
+        private void RememberChargeDirection(Vector2Int from, Vector2Int to)
+        {
+            Vector2Int d = to - from;
+            _lastChargeDir = new Vector2Int(d.x > 0 ? 1 : (d.x < 0 ? -1 : 0), d.y > 0 ? 1 : (d.y < 0 ? -1 : 0));
+        }
+
+        /// <summary>冲锋结束：进入冷却，并把巡逻初始化为沿刚才冲锋的方向继续走。</summary>
+        private void FinishCharge()
+        {
+            _cooldownRemaining = _chargeCooldown;
+            PatrolAlongChargeDirection();
+        }
+
+        /// <summary>把巡逻状态设成「沿最近一次冲锋方向」：横向冲锋 → 水平走同向；纵向冲锋 → 竖直走同向。</summary>
+        private void PatrolAlongChargeDirection()
+        {
+            if (_lastChargeDir.x != 0)
+            {
+                _patrol.Axis = PatrolAxis.Horizontal;
+                _patrol.Direction = _lastChargeDir.x > 0 ? 1 : -1;
+                _patrol.Active = true;
+            }
+            else if (_lastChargeDir.y != 0)
+            {
+                _patrol.Axis = PatrolAxis.Vertical;
+                _patrol.Direction = _lastChargeDir.y > 0 ? 1 : -1;
+                _patrol.Active = true;
+            }
+            else
+            {
+                _patrol.Reset();
+            }
         }
 
         /// <summary>

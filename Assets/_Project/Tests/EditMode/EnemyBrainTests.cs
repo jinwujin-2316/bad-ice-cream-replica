@@ -269,6 +269,35 @@ namespace BadIceCream.Tests
             Assert.IsFalse(brain.StateLabel.Contains("冲锋"));
         }
 
+        [Test]
+        public void Sentry_AfterCharge_PatrolContinuesInChargeDirection()
+        {
+            var grid = new LevelGrid(OpenMap);
+            var cfg = MakeConfig(EnemyBehavior.Sentry, viewRange: 0, chargeCells: 2, chargeStepDuration: 0.08f, chargeCooldown: 2.5f);
+
+            // 场景 1：玩家在哨兵身后（左侧）→ 向左冲锋 2 格 → 之后应继续向左巡逻，而不是掉头往回走
+            var brainLeft = new SentryBrain(cfg);
+            var playerLeft = new Vector2Int(1, 2);
+            Vector2Int? l1 = brainLeft.Decide(Ctx(grid, new Vector2Int(5, 2), playerLeft, cfg));
+            Assert.AreEqual(new Vector2Int(4, 2), l1);
+            Vector2Int? l2 = brainLeft.Decide(Ctx(grid, l1.Value, playerLeft, cfg));
+            Assert.AreEqual(new Vector2Int(3, 2), l2);
+            Vector2Int? l3 = brainLeft.Decide(Ctx(grid, l2.Value, playerLeft, cfg));
+            Assert.AreEqual(new Vector2Int(2, 2), l3, "冲锋结束后应沿冲锋方向（向左）继续巡逻，不能掉头向右");
+            Assert.IsTrue(brainLeft.StateLabel.Contains("冷却"));
+
+            // 场景 2：玩家在哨兵上方 → 向上冲锋 2 格 → 之后继续向上巡逻
+            var brainUp = new SentryBrain(cfg);
+            var playerUp = new Vector2Int(2, 1);
+            Vector2Int? u1 = brainUp.Decide(Ctx(grid, new Vector2Int(2, 5), playerUp, cfg));
+            Assert.AreEqual(new Vector2Int(2, 4), u1);
+            Vector2Int? u2 = brainUp.Decide(Ctx(grid, u1.Value, playerUp, cfg));
+            Assert.AreEqual(new Vector2Int(2, 3), u2);
+            Vector2Int? u3 = brainUp.Decide(Ctx(grid, u2.Value, playerUp, cfg));
+            Assert.AreEqual(new Vector2Int(2, 2), u3, "纵向冲锋结束后应沿竖直冲锋方向继续巡逻（不是切回左右）");
+            Assert.IsTrue(brainUp.StateLabel.Contains("冷却"));
+        }
+
         // ---------- 工厂 ----------
 
         [Test]

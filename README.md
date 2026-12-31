@@ -3,7 +3,7 @@
 > 学习用复刻项目：用 Unity 6 + URP 2D 重做 Nitrome 经典小游戏《Bad Ice-Cream》的核心玩法（网格冰面 / 破冰 / 收集水果 / 躲避敌人）。
 > 不含任何原版美术与音频资源，画面全部使用占位图形，仅用于个人学习与作品集展示。
 
-**当前状态**：`L1.3 – L4.2 已达标` · `L4.3 已交付` → 功能扩展 v1 选关 + 多关推进 → v2 大地图 + 冰块实体 → v3 敌人封路巡逻 + 破整路冰 → v4 多敌人类型（范围追击 / 纯巡逻 / 哨兵）→ **功能扩展 v5：哨兵四向视野 + 2 格快速冲锋 + 技能冷却；冰墙逐格生成/破坏（从玩家向外 0.1 秒/块；待运行验证；160 个测试全绿）**
+**当前状态**：`L1.3 – L4.2 已达标` · `L4.3 已交付` → 功能扩展 v1 选关 + 多关推进 → v2 大地图 + 冰块实体 → v3 敌人封路巡逻 + 破整路冰 → v4 多敌人类型（范围追击 / 纯巡逻 / 哨兵）→ **功能扩展 v5：哨兵四向视野 + 2 格快速冲锋 + 技能冷却（冲锋后沿冲锋方向继续巡逻，v5.1 修正）；冰墙逐格生成/破坏（从玩家向外 0.1 秒/块；待运行验证；161 个测试全绿）**
 **仓库地址**：<https://github.com/jinwujin-2316/bad-ice-cream-replica>
 
 | 项 | 内容 |
@@ -77,7 +77,7 @@
 | 地图放大去内墙 + 冰块实体 + 空格破冰/造冰（v2） | 4 关放大为 15×11 / 17×11 / 19×13 / 21×13 且**无内部墙**；`B` 与玩家冰墙都是 `IceBlock` 实体；空格：贴紧冰块 → 破坏；前方无冰 → 沿面向铺冰墙到边界墙 / 已有冰块前；冰墙挡住玩家与敌人寻路；连续按空格有冷却 | [x] 已交付（用户进入 v3 迭代） | `LevelGrid` 动态冰层（`SetIce/IsIce/IsWall`）；`Core/IceRules`；`Gameplay/IceBlock`；`PlayerController.Facing` + 空格；`LevelController.UseIceAction`；`SO_GameConfig.iceActionCooldown=0.2`；相机正交 6.5 / 地面 25×17 |
 | 敌人封路巡逻 + 破整路冰（v3） | 敌人 BFS 找不到通往玩家的路（被冰墙/墙封死）时改为原地**左右优先、走不动再上下**巡逻，遇尽头/新冰掉头，路恢复立刻重新追击；空格破冰改为破坏面前**一整路连续冰块**（从贴紧起，遇缺口/非冰停止） | [x] 已交付（用户进入 v4 迭代） | `Core/PatrolRules`；`IceRules` Break 返回整条连续冰格 |
 | 多敌人类型（v4） | 敌人配置外置 `SO_EnemyConfig`（数值/外观/行为类型）+ `IEnemyBrain` 多态：**范围追击**（aggroRange 内追，范围外或封路改巡逻）、**纯巡逻**（不追人）、**哨兵**（巡逻时发现玩家 → 冲锋）；关卡 `'E'` = 默认敌人，`enemySpawns` 摆其它类型；校验器覆盖敌人表/默认敌人/摆放坐标 | [x] 已交付（用户进入 v5 迭代） | `Config/SO_EnemyConfig` + `EN_Chaser/EN_Patroller/EN_Sentry` 资产；`Core/AI/`（`IEnemyBrain`、`ChaserBrain`、`PatrollerBrain`、`SentryBrain`、工厂）；`EnemyAI` 纯外壳；`LevelValidator` 敌人校验 |
-| 哨兵四向冲锋 + 冷却、冰墙逐格动画（v5） | 哨兵**前/后/左/右四向**任一方向直视玩家（同排/同列、≤ viewRange、中间无墙/冰）即发动**快速冲锋**：连续快速移动 `chargeCells=2` 格（每格 `chargeStepDuration=0.08s` 补间与间隔），冲锋结束（走满或追不到中断）进入 `chargeCooldown=2.5s` 技能冷却（期间只巡逻不能再冲），冷却结束后可再次冲锋；冰墙**生成/破坏**从玩家位置向远处**逐格 0.1 秒/块**弹出/收缩消失（逻辑冰层仍即时生效） | [ ] 待运行验证 | `SO_EnemyConfig` 加 `chargeCells/chargeStepDuration/chargeCooldown`；`IEnemyBrain` 加 `Tick/StepIntervalOverride/MoveDurationOverride`；`EnemyAI` 支持 Brain 改写节奏与冷却 tick；`SentryBrain` 四向视野 + 冲锋/冷却状态机；`IceBlock` 支持 `AppearDelay/BeginDisappear`；`LevelController.IceStaggerSeconds = 0.1f`；`EnemyBrainTests` 11 例（重写）+ 校验 +1 + PlayMode 逐格动画 1 例；**160 测试全绿**（EditMode 142 / PlayMode 18） |
+| 哨兵四向冲锋 + 冷却、冰墙逐格动画（v5） | 哨兵**前/后/左/右四向**任一方向直视玩家（同排/同列、≤ viewRange、中间无墙/冰）即发动**快速冲锋**：连续快速移动 `chargeCells=2` 格（每格 `chargeStepDuration=0.08s` 补间与间隔），冲锋结束（走满或追不到中断）进入 `chargeCooldown=2.5s` 技能冷却（期间只巡逻不能再冲），**冷却/回到巡逻时沿刚才冲锋的方向继续走**（不会掉头回旧巡逻方向，v5.1 按反馈修正）；冷却结束后可再次冲锋；冰墙**生成/破坏**从玩家位置向远处**逐格 0.1 秒/块**弹出/收缩消失（逻辑冰层仍即时生效） | [ ] 待运行验证 | `SO_EnemyConfig` 加 `chargeCells/chargeStepDuration/chargeCooldown`；`IEnemyBrain` 加 `Tick/StepIntervalOverride/MoveDurationOverride`；`EnemyAI` 支持 Brain 改写节奏与冷却 tick；`SentryBrain` 四向视野 + 冲锋/冷却状态机；`IceBlock` 支持 `AppearDelay/BeginDisappear`；`LevelController.IceStaggerSeconds = 0.1f`；`EnemyBrainTests` 12 例（重写 + 冲锋后同向巡逻回归）+ 校验 +1 + PlayMode 逐格动画 1 例；**161 测试全绿**（EditMode 143 / PlayMode 18） |
 
 **定级记录**
 
@@ -108,6 +108,7 @@
 | 2026-12-31 | 功能扩展 v3 待运行验证 | 敌人封路改原地左右/上下巡逻（`PatrolRules` 9 例）、空格破冰改破坏面前整路连续冰（`IceRules` 更新 10 例、PlayMode 同步）；**134 测试全绿**（EditMode 119 / PlayMode 15） | 用户试玩：冰墙封路看敌人巡逻、破冰后恢复追击、空格破整排冰 |
 | 2026-12-31 | 功能扩展 v4 待运行验证 | 多敌人类型：`SO_EnemyConfig` 资产 + `IEnemyBrain` 三个实现 + 关卡 `enemySpawns` + 校验扩展；`EnemyBrainTests` 11 例、`EnemyAiTypesTests` 2 例、校验器 +11 例；**158 测试全绿**（EditMode 141 / PlayMode 17） | 用户 Play：第 1 关识别范围追击者/巡逻者颜色与行为、第 2 关哨兵看见玩家冲锋、配置面板可调 |
 | 2027-01-01 | 功能扩展 v5 待运行验证 | 哨兵四向视野 + 2 格快速冲锋 + 2.5s 冷却（`SentryBrain` 重写、`IEnemyBrain` 支持节奏改写/Tick、`EnemyAI` 接入）；冰墙生成/破坏从玩家向外逐格 0.1s（`IceBlock` 延迟弹出/收缩消失）；**160 测试全绿**（EditMode 142 / PlayMode 18） | 用户 Play：四向被哨兵看见→快速冲 2 格→冷却→可再冲；造/破冰墙逐格动画 |
+| 2027-01-01 | 功能扩展 v5.1 修正（用户反馈） | 哨兵冲锋结束后改为**沿冲锋方向继续巡逻**（记录最后一步冲锋方向 → 巡逻轴/朝向同步），不再掉头回原巡逻方向；补横向/纵向回归测试；**161 测试全绿**（EditMode 143 / PlayMode 18） | 用户 Play 复验：站哨兵身后被冲一下，它应继续朝那边巡过去 |
 
 ---
 
@@ -127,7 +128,7 @@
 
 ### 测试
 
-`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（现有 160 个用例全部通过，详见第 7 节；命令行跑法也在第 7 节）
+`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（现有 161 个用例全部通过，详见第 7 节；命令行跑法也在第 7 节）
 
 ### 打包
 
@@ -182,7 +183,7 @@ DEVLOG.md                   # 开发日志（按迭代追加）
 - `Assets/_Project/Editor/`：`LevelSolverMenu`（菜单 `Tools > Bad Ice-Cream > 关卡可解性校验` / `生成关卡可解性报告`；批处理 `BadIceCream.EditorTools.LevelSolverMenu.GenerateReport` / `RunAllLevels`）、`PerfBenchmark`（菜单 `性能基准（求解器 + 敌人寻路）`；批处理 `BadIceCream.EditorTools.PerfBenchmark.RunBenchmark`；写 `docs/reports/perf-benchmark.md`）
 - `Assets/_Project/Scripts/Save/`：`SaveData`（v2：version / bestScore / clearCount / highestUnlocked / levelBestScores）、`SaveService`（`persistentDataPath/save.json` 读写；v1→v2 自动迁移；无法识别的版本/损坏文件回退默认值并打 Warning；`OverridePath` 供测试）
 - 程序集：`Scripts/Game.Runtime.asmdef`、`Tests/EditMode/Game.Tests.EditMode.asmdef`、`Tests/PlayMode/Game.Tests.PlayMode.asmdef`
-- `Assets/_Project/Tests/`：`EditMode/` 12 个测试类 142 例（数值 / 校验（含敌人配置与摆放）/ 状态机 / 事件总线 / 网格（含动态冰层）/ 存档 / 关卡求解 / 敌人寻路 / 多关推进 / 冰技能规则 / 敌人巡逻 / **敌人 Brain `EnemyBrainTests`**），`PlayMode/` 4 个测试类 17 例（`BootFlowTests` 10 例；`SolverReplayTests` 2 例；`IceMechanicTests` 3 例；`EnemyAiTypesTests` 2 例：第 1 关生成默认范围追击 + 配置的巡逻者、第 2 关解锁后含哨兵 `SentryBrain`）
+- `Assets/_Project/Tests/`：`EditMode/` 12 个测试类 143 例（数值 / 校验（含敌人配置与摆放）/ 状态机 / 事件总线 / 网格（含动态冰层）/ 存档 / 关卡求解 / 敌人寻路 / 多关推进 / 冰技能规则 / 敌人巡逻 / **敌人 Brain `EnemyBrainTests`**），`PlayMode/` 4 个测试类 17 例（`BootFlowTests` 10 例；`SolverReplayTests` 2 例；`IceMechanicTests` 3 例；`EnemyAiTypesTests` 2 例：第 1 关生成默认范围追击 + 配置的巡逻者、第 2 关解锁后含哨兵 `SentryBrain`）
 - `docs/`：`ROADMAP.md`、`tech-review.md`（L4 一页技术复盘 + 3 层追问速答）、`reports/level-solvability.md`、`reports/level-curve.svg`、`reports/perf-benchmark.md`、`media/demo-60s.mp4`
 - `Assets/_Project/Scripts/UI/`：`UiKit`（统一配色/字号/锚点 + 文本、按钮、卡片工厂）、`UIRoot`（建 Canvas/EventSystem、持有五个视图、**订阅事件切界面、把按钮点击翻成 `GameRequestEvent`**，不认识 `LevelController`）、`MainMenuView`（开始游戏/退出/历史最高分+通关进度）、`LevelSelectView`（选关：已解锁可点、未解锁灰显、显示每关最高分与已通关数）、`HudView`（顶部条：剩余水果 / 关卡名与进度 / 得分 / 暂停按钮）、`PauseView`（继续/重新开始/返回主菜单）、`ResultView`（过关/被抓住/全部通关标题 + 得分/本关最高分 + 下一关/重来/选择关卡/返回主菜单）、`ErrorView`（配置校验失败面板）
 - `Assets/_Project/Scripts/Config/`：`SO_GameConfig`（全局数值 + 关卡表 + **敌人类型表/默认敌人**）、`SO_LevelConfig`（单关字符地图 + `parSteps` + **`enemySpawns` 额外敌人摆放**）、`SO_EnemyConfig`（**敌人类型**：行为/节奏/范围/视野/颜色/大小）、`LevelValidator`（校验：数值、敌人类型表、关卡地图、enemySpawns 坐标）
@@ -328,7 +329,7 @@ flowchart LR
 - 编辑器：`Window > General > Test Runner` → EditMode / PlayMode → `Run All`
 - 命令行：`Unity.exe -batchmode -runTests -testPlatform EditMode -projectPath <项目目录> -testResults Logs/editmode-results.xml`（PlayMode 把 `EditMode` 换成 `PlayMode`，建议去掉 `-nographics`）
 
-**当前 160 个用例全部通过**（2027-01-01 批处理实测：EditMode 142/142，PlayMode 18/18）
+**当前 161 个用例全部通过**（2027-01-01 批处理实测：EditMode 143/143，PlayMode 18/18）
 
 | 测试类 | 类型 | 覆盖内容 | 用例数 |
 | --- | --- | --- | --- |
@@ -341,7 +342,7 @@ flowchart LR
 | `ProgressRulesTests` | 多关推进（功能扩展） | 修整对齐/裁剪/越界钳制、新档只解锁第 1 关、首通记录+解锁下一关、低分不算新纪录但计通关、高分刷新全局与本关纪录、最后一关不越界解锁、`HasNextLevel` 边界、空存档安全 | 10 |
 | `IceRulesTests` | 冰技能规则（功能扩展） | 造冰延伸到边界墙；遇已有冰停止不覆盖；遇水果/敌人停在它前面；贴紧冰 → **破坏一整路连续冰**；中间缺口不隔空打；到边界墙停止；对墙/越界/零方向无动作；竖向造冰 / 竖向破整列冰；空网格安全 | 10 |
 | `PatrolRulesTests` | 敌人巡逻（功能扩展） | 双轴都通时优先左右；单侧堵死时取可走侧方向；水平不通自动改上下；沿通道来回掉头（横/竖）；前方新冰会掉头；当前轴封死换另一轴；四面封死停在原地；Reset 后可重新巡逻；空网格安全 | 9 |
-| `EnemyBrainTests` | 敌人 Brain（功能扩展 v4/v5） | 范围追击：范围内追、范围外巡逻、aggroRange=0 不限距、封路转巡逻；纯巡逻不追人；哨兵：**前/后/左/右四向看见玩家均触发冲锋**、冲锋 2 格（步进/补间改为 0.08s）→ 冷却期间只能巡逻（节奏回默认）→ 冷却结束（Tick）可再次冲锋、超距不冲、被冰挡视线不冲、冲锋中被封路 → 中断并进入冷却；工厂按 behavior 创建、空配置降级不崩 | 11 |
+| `EnemyBrainTests` | 敌人 Brain（功能扩展 v4/v5/v5.1） | 范围追击：范围内追、范围外巡逻、aggroRange=0 不限距、封路转巡逻；纯巡逻不追人；哨兵：**前/后/左/右四向看见玩家均触发冲锋**、冲锋 2 格（步进/补间改为 0.08s）→ 冷却期间只能巡逻（节奏回默认）→ 冷却结束（Tick）可再次冲锋、超距不冲、被冰挡视线不冲、冲锋中被封路 → 中断并进入冷却、**冲锋结束后沿冲锋方向继续巡逻（横向向左/纵向向上回归）**；工厂按 behavior 创建、空配置降级不崩 | 12 |
 | `LevelSolverTests` | 关卡可解性（L4） | 两水果最少 6 步且路线逐步合法、同输入结果确定、不可解上报、状态上限如实上报、路过水果自动收集、冰砖视为墙、非法输入说明、**配置里的全部关卡可解** | 8 |
 | `BootFlowTests` | 对局流程（PlayMode） | 启动进主菜单；开始游戏进选关→点第 1 关开局；暂停/继续（含暂停中重复暂停）；吃完水果过关写档（含 `highestUnlocked` / 本关最高分）+ 重来重置；**过关→下一关加载第 2 关**；**最后一关过关标记「全部通关」且下一关不重载**；锁定/越界关卡被拒绝；被抓不写档；返回主菜单 / 回选关 | 10 |
 | `SolverReplayTests` | 验证闭环（PlayMode） | 求解器最优路线交给真实 `PlayerController.TryStep` 逐格执行（无敌人）：**实测步数 = 理论最少步数、得分 = 满分**；配置里全部关卡可解 | 2 |
@@ -425,7 +426,7 @@ flowchart LR
 ## 11. 已知问题
 
 - [ ] 被抓一次即失败（无命数）；空格冰技能已实现（破整路冰/造冰墙），但没有冰封水果、没有冰技能音效/特效（仅生成弹出动画）
-- [ ] 三个敌人类型目前只靠占位方块的颜色/大小区分（无贴图/动画）；哨兵「看见」是**前后左右同排/同列直线** + 无墙/冰遮挡（不是扇形/拐角视野）；范围追击者的范围是曼哈顿距离；纯巡逻不会主动追人；哨兵冷却期间只巡逻不冲锋；冰墙逐格生成/破坏动画目前只有缩放，没有粒子/音效
+- [ ] 三个敌人类型目前只靠占位方块的颜色/大小区分（无贴图/动画）；哨兵「看见」是**前后左右同排/同列直线** + 无墙/冰遮挡（不是扇形/拐角视野）；范围追击者的范围是曼哈顿距离；纯巡逻不会主动追人；哨兵冷却期间只巡逻不冲锋（沿冲锋方向继续巡，遇障碍再按巡逻规则掉头/换轴）；冰墙逐格生成/破坏动画目前只有缩放，没有粒子/音效
 - [ ] 关卡可解性求解器不建模敌人与冰技能（`B` 按障碍、不计破冰/造冰）；敌人与冰技能建模在后续版本再做
 - [ ] 存档只记录最高分 / 通关次数 / 每关最高分 / 解锁进度（没有设置项）；选关界面用固定 2 列/3 列布局，关卡超过 6 个需要调整布局
 - [ ] 界面全部用代码构建（无 Prefab），HUD 字体动态取系统字体（换到无中文字体的机器会变方块）
