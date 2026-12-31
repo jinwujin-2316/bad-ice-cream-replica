@@ -1,12 +1,14 @@
 using System;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace BadIceCream
 {
-    /// <summary>主菜单界面：标题、操作提示、开始游戏 / 退出游戏。</summary>
+    /// <summary>主菜单界面：标题、操作提示、历史最高分、开始游戏 / 退出游戏。</summary>
     public sealed class MainMenuView
     {
         private GameObject _root;
+        private Text _bestScoreText;
 
         public void Build(Transform canvasRoot, Action onStart, Action onQuit)
         {
@@ -20,13 +22,22 @@ namespace BadIceCream
             UiKit.CreateText("UI_Subtitle", card.transform, "WASD / 方向键 移动 · 收集全部水果 · 躲开敌人", 30, TextAnchor.MiddleCenter,
                 UiKit.TextSecondary, new Vector2(0f, 84f), new Vector2(780f, 50f));
 
-            UiKit.CreateButton("UI_BtnStart", card.transform, "开始游戏", new Vector2(0f, -36f), new Vector2(440f, 96f), onStart, true);
-            UiKit.CreateButton("UI_BtnQuit", card.transform, "退出游戏", new Vector2(0f, -156f), new Vector2(440f, 96f), onQuit, false);
+            _bestScoreText = UiKit.CreateText("UI_BestScore", card.transform, "", 28, TextAnchor.MiddleCenter, UiKit.Accent,
+                new Vector2(0f, 26f), new Vector2(780f, 44f));
+
+            UiKit.CreateButton("UI_BtnStart", card.transform, "开始游戏", new Vector2(0f, -52f), new Vector2(440f, 96f), onStart, true);
+            UiKit.CreateButton("UI_BtnQuit", card.transform, "退出游戏", new Vector2(0f, -168f), new Vector2(440f, 96f), onQuit, false);
 
             UiKit.CreateText("UI_Version", card.transform, "Unity 6 · URP · 学习用复刻项目", 24, TextAnchor.MiddleCenter,
-                UiKit.TextSecondary, new Vector2(0f, -260f), new Vector2(780f, 40f));
+                UiKit.TextSecondary, new Vector2(0f, -264f), new Vector2(780f, 40f));
 
             _root.SetActive(false);
+        }
+
+        /// <summary>L3.3：显示存档里的历史最高分（0 表示还没通关过）。</summary>
+        public void SetBestScore(int bestScore)
+        {
+            _bestScoreText.text = bestScore > 0 ? $"历史最高分  {bestScore}" : "历史最高分  —";
         }
 
         public void Show() => _root.SetActive(true);

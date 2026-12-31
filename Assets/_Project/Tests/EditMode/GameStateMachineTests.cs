@@ -1,0 +1,77 @@
+using NUnit.Framework;
+
+namespace BadIceCream.Tests
+{
+    /// <summary>状态机测试：白名单内的迁移成功；非法迁移被拒绝且状态保持不变。</summary>
+    public class GameStateMachineTests
+    {
+        [Test]
+        public void DefaultState_IsBoot()
+        {
+            Assert.AreEqual(GameState.Boot, new GameStateMachine().Current);
+        }
+
+        [TestCase(GameState.Boot, GameState.MainMenu)]
+        [TestCase(GameState.Boot, GameState.Error)]
+        [TestCase(GameState.Boot, GameState.Playing)]
+        [TestCase(GameState.MainMenu, GameState.Playing)]
+        [TestCase(GameState.Playing, GameState.Paused)]
+        [TestCase(GameState.Playing, GameState.Result)]
+        [TestCase(GameState.Paused, GameState.Playing)]
+        public void AllowedTransition_Succeeds_AndUpdatesCurrent(GameState from, GameState to)
+        {
+            Assert.IsTrue(GameStateMachine.CanTransition(from, to));
+
+            var fsm = new GameStateMachine(from);
+            Assert.IsTrue(fsm.TryTransition(to));
+            Assert.AreEqual(to, fsm.Current);
+        }
+
+        [TestCase(GameState.Boot, GameState.Paused)]
+        [TestCase(GameState.Boot, GameState.Result)]
+        [TestCase(GameState.MainMenu, GameState.Paused)]
+        [TestCase(GameState.MainMenu, GameState.Result)]
+        [TestCase(GameState.Playing, GameState.Playing)]
+        [TestCase(GameState.Playing, GameState.MainMenu)]
+        [TestCase(GameState.Playing, GameState.Error)]
+        [TestCase(GameState.Paused, GameState.Paused)]
+        [TestCase(GameState.Paused, GameState.Result)]
+        [TestCase(GameState.Paused, GameState.MainMenu)]
+        [TestCase(GameState.Result, GameState.Playing)]
+        [TestCase(GameState.Result, GameState.Paused)]
+        [TestCase(GameState.Result, GameState.MainMenu)]
+        [TestCase(GameState.Error, GameState.MainMenu)]
+        [TestCase(GameState.Error, GameState.Playing)]
+        public void IllegalTransition_IsRejected_AndStateStaysUnchanged(GameState from, GameState to)
+        {
+            Assert.IsFalse(GameStateMachine.CanTransition(from, to));
+
+            var fsm = new GameStateMachine(from);
+            Assert.IsFalse(fsm.TryTransition(to));
+            Assert.AreEqual(from, fsm.Current);
+        }
+
+        [Test]
+        public void HappyPath_Boot_MainMenu_Playing_Paused_Playing_Result()
+        {
+            var fsm = new GameStateMachine();
+            Assert.IsTrue(fsm.TryTransition(GameState.MainMenu));
+            Assert.IsTrue(fsm.TryTransition(GameState.Playing));
+            Assert.IsTrue(fsm.TryTransition(GameState.Paused));
+            Assert.IsTrue(fsm.TryTransition(GameState.Playing));
+            Assert.IsTrue(fsm.TryTransition(GameState.Result));
+            Assert.AreEqual(GameState.Result, fsm.Current);
+        }
+
+        [Test]
+        public void ResultState_HasNoWayOut()
+        {
+            var fsm = new GameStateMachine(GameState.Result);
+            foreach (GameState next in new[] { GameState.Boot, GameState.MainMenu, GameState.Playing, GameState.Paused, GameState.Result, GameState.Error })
+            {
+                Assert.IsFalse(fsm.TryTransition(next), $"Result → {next} 不应被允许");
+            }
+            Assert.AreEqual(GameState.Result, fsm.Current);
+        }
+    }
+}

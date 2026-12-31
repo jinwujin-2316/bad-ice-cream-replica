@@ -29,7 +29,13 @@ namespace BadIceCream
             { GameState.Error, None },
         };
 
-        public GameState Current { get; private set; } = GameState.Boot;
+        public GameState Current { get; private set; }
+
+        /// <summary>默认从 Boot 开始；测试时可指定起始状态。</summary>
+        public GameStateMachine(GameState initial = GameState.Boot)
+        {
+            Current = initial;
+        }
 
         public static bool CanTransition(GameState from, GameState to)
         {

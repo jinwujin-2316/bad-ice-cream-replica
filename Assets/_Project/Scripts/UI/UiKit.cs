@@ -17,6 +17,7 @@ namespace BadIceCream
         public static readonly Color TextSecondary = new Color(0.75f, 0.88f, 0.98f, 1f);
         public static readonly Color Positive = new Color(0.55f, 0.95f, 0.75f, 1f);
         public static readonly Color Negative = new Color(1.00f, 0.55f, 0.55f, 1f);
+        public static readonly Color Accent = new Color(0.45f, 0.85f, 1.00f, 1f);
 
         private const float ReferenceWidth = 1920f;
         private const float ReferenceHeight = 1080f;

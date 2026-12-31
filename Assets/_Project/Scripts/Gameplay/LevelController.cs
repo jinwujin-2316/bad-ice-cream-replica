@@ -51,6 +51,7 @@ namespace BadIceCream
         private readonly List<Fruit> _fruits = new List<Fruit>();
         private readonly GameStateMachine _fsm = new GameStateMachine();
         private GameEventBus _events;
+        private SaveData _save;
         private Material _floorLightMat;
         private Material _floorDarkMat;
         private Material _wallMat;
@@ -69,6 +70,10 @@ namespace BadIceCream
             ui.Bind(_events);
 
             _events.Subscribe<GameRequestEvent>(OnGameRequest);
+
+            // L3.3：启动时读档（失败自动回退默认值），把最高分通过事件交给界面展示
+            _save = SaveService.Load();
+            _events.Publish(new SaveDataLoadedEvent(_save.bestScore, _save.clearCount));
 
             // L3.1：先校验配置，任何一条不通过就停在错误界面（Console 同时打 Error），不静默继续
             List<string> errors = LevelValidator.Validate(config);
@@ -357,15 +362,17 @@ namespace BadIceCream
                 Destroy(_fruits[i].gameObject);
                 _fruits.RemoveAt(i);
 
-                Score += config.scorePerFruit;
-                _events.Publish(new ScoreChangedEvent(Score, config.scorePerFruit, true));
+                int fruitScore = ScoreRules.ScoreForFruit(config);
+                Score += fruitScore;
+                _events.Publish(new ScoreChangedEvent(Score, fruitScore, true));
                 _events.Publish(new FruitCountChangedEvent(RemainingFruits, TotalFruits, true));
                 Debug.Log($"[Level] 吃到水果，剩余 {_fruits.Count}");
 
                 if (_fruits.Count == 0)
                 {
-                    Score += config.clearBonus;
-                    _events.Publish(new ScoreChangedEvent(Score, config.clearBonus, false));
+                    int bonus = ScoreRules.ClearBonus(config);
+                    Score += bonus;
+                    _events.Publish(new ScoreChangedEvent(Score, bonus, false));
                     Debug.Log("[Level] 全部水果收集完成 —— 过关！");
                     FinishLevel(true);
                 }
@@ -382,8 +389,23 @@ namespace BadIceCream
 
         private void FinishLevel(bool win)
         {
+            if (!IsPlaying) return;
+
+            // L3.3：过关才记入存档（最高分 / 累计通关数），失败不写档
+            bool isNewRecord = false;
+            if (win)
+            {
+                _save.clearCount++;
+                if (Score > _save.bestScore)
+                {
+                    _save.bestScore = Score;
+                    isNewRecord = true;
+                }
+                if (!SaveService.Save(_save)) Debug.LogWarning("[Save] 本局成绩未能写入存档");
+            }
+
             if (!ChangeState(GameState.Result)) return;
-            _events.Publish(new LevelFinishedEvent(win, Score));
+            _events.Publish(new LevelFinishedEvent(win, Score, _save.bestScore, isNewRecord));
         }
 
         // ---------- 占位资源 ----------

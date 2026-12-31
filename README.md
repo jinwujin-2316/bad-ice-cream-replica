@@ -3,7 +3,7 @@
 > 学习用复刻项目：用 Unity 6 + URP 2D 重做 Nitrome 经典小游戏《Bad Ice-Cream》的核心玩法（网格冰面 / 破冰 / 收集水果 / 躲避敌人）。
 > 不含任何原版美术与音频资源，画面全部使用占位图形，仅用于个人学习与作品集展示。
 
-**当前状态**：`L3.1 已达标` → `L3.2 待运行验证`（`GameStateMachine` + `GameEventBus` 重构完成，UI 只订阅事件 / 发请求；csc 编译 0 error）
+**当前状态**：`L3.2 已达标` → `L3.3 待运行确认`（asmdef + 67 个测试全过 + 存档/最高分已交付；待你确认重启后最高分不丢）
 **仓库地址**：<https://github.com/jinwujin-2316/bad-ice-cream-replica>
 
 | 项 | 内容 |
@@ -61,8 +61,8 @@
 | L2.2 流程稳定 | 开始/暂停/结束/重开不丢状态，边界不崩，有 60 秒演示视频 | [x] 达标 | 53 秒无剪辑演示视频 `docs/media/demo-60s.mp4`（完整流程）；快速连点重开正常；已修复相向换格穿透 bug |
 | L2.3 投得出简历 | 数值集中管理、可打包、README 完整、GitHub 提交记录 | [x] 达标 | Windows 包批处理构建 + 8 秒冒烟 ✓；README 操作/依赖/已知问题完整；GitHub 仓库公开并推送全部提交（数值集中一项后来演进为 `SO_GameConfig`） |
 | L3.1 数据外置 | ScriptableObject 配置驱动 + 缺表/字段校验报错 | [x] 达标 | 用户实测：`scorePerFruit=250` 改表生效；`LV_01` 删 1 字符 →「配置校验失败」面板列出 `[LV_01] 第 2 行长度 12 ≠ 第 1 行宽度 13` 等；`enemyMoveDuration=0.6` → 报不能大于 stepInterval；Console 打 `[Config]` Error |
-| L3.2 架构解耦 | 状态机管理流程 + 事件总线解耦 UI 与逻辑 | [ ] 待运行验证 | `Core/GameStateMachine`（白名单迁移，非法迁移拒绝）、`Core/GameEventBus`（强类型事件 + 最近 50 条流水 + `CallerMemberName` 来源，F1 打印）、`Core/GameEvents`；`UIRoot` 只订阅/发请求；`LevelController` 不引用界面；csc 0 error |
-| L3.3 工程规范达标 | 3 类测试全过 + 存档 + 架构图 + 按功能提交 | [ ] | — |
+| L3.2 架构解耦 | 状态机管理流程 + 事件总线解耦 UI 与逻辑 | [x] 达标 | 用户回归全流程无误；`Core/GameStateMachine`（白名单迁移）、`Core/GameEventBus`（强类型事件 + 流水 + F1 查看）、`Core/GameEvents`；`UIRoot` 只订阅/发请求；`LevelController` 不引用界面 |
+| L3.3 工程规范达标 | 3 类测试全过 + 存档 + 架构图 + 按功能提交 | [ ] 待运行确认 | asmdef 三件套；**67 个测试全过（EditMode 62 / PlayMode 5，批处理实测）**；`SaveService` + `save.json`（最高分/通关次数）+ 主菜单/结算显示最高分；架构图与配置说明已在 README；待用户在编辑器里确认「最高分退出重进不丢」 |
 | L4.1 亮点立项 | 选定“关卡可解性验证”并做出最小闭环 | [ ] | — |
 | L4.2 验证闭环 | 假设→实现→模拟→结论，有图表与报告 | [ ] | — |
 | L4.3 深挖撑得住 | 3 层追问不卡壳 + 一页技术复盘 + 第二佐证 | [ ] | — |
@@ -81,6 +81,8 @@
 | 2026-12-31 | L3.1 待验证 | 数值/关卡迁到 SO 资产、LevelValidator + 错误面板；静态 GameConfig 删除；Roslyn 编译 0 error 0 warning | 运行确认：改表生效 + 坏配置报错 |
 | 2026-12-31 | **L3.1 达标** | 用户实测：改表生效（250 分）、坏地图报 `[LV_01] 行长度 12≠13`、时长约束报错面板 + Console `[Config]` Error | L3.2：状态机 + 事件总线（已交付待验证） |
 | 2026-12-31 | L3.2 待验证 | 状态机 + 事件总线重构完成；csc 编译 0 error 0 warning | 运行回归全流程 + F1 事件流水 |
+| 2026-12-31 | **L3.2 达标** | 用户回归测试全部无误（四界面/暂停/重来/坏配置面板/连点均正常） | 进入 L3.3：asmdef + 测试 + 存档 |
+| 2026-12-31 | L3.3 待运行确认 | 67 测试全过（EditMode 62 / PlayMode 5，批处理）；存档读写 + 最高分展示 + 新纪录；csc 0 error | 用户确认：最高分退出重进不丢、新纪录高亮、Test Runner 可跑 |
 
 ---
 
@@ -100,7 +102,7 @@
 
 ### 测试
 
-`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（当前尚无测试，L3.3 前补齐至少 3 类）
+`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（现有 67 个用例全部通过，详见第 7 节；命令行跑法也在第 7 节）
 
 ### 打包
 
@@ -151,11 +153,14 @@ DEVLOG.md                   # 开发日志（按迭代追加）
 **当前实际情况**（2026-12-31）：
 - `Assets/_Project/Scenes/Boot.unity`（Build Settings 唯一场景）：`Main Camera`（正交，Euler X=60°，Size 5，实色背景）、`Ground`（Plane 19×13.5 单位，`M_Ground` 材质）、`Directional Light`、`Global Volume`、`Game`（挂 `LevelController`，运行时生成棋盘与实体）
 - `Assets/_Project/Scripts/Gameplay/`：`LevelGrid`（纯 C# 地图解析/坐标换算/可通行判断）、`LevelController`（校验配置 → 按 `SO_LevelConfig.grid` 用占位方块生成地板/冰墙/冰块 → 生成并管理实体 → 流程交由 `GameStateMachine`，对外只发事件、只订阅请求，不引用界面）、`PlayerController`（WASD/方向键网格移动）、`Fruit`（占位球体 + 悬浮动画）、`EnemyAI`（按间隔用 BFS 最短路朝玩家走一格）
-- `Assets/_Project/Scripts/Core/`：`GameEvents`（强类型事件结构 + `GameState` / `GameRequestType`）、`GameEventBus`（订阅/发布 + 最近 50 条事件流水，`DumpRecentTrace`）、`GameStateMachine`（状态白名单迁移）
-- `Assets/_Project/Scripts/UI/`：`UiKit`（统一配色/字号/锚点 + 文本、按钮、卡片工厂）、`UIRoot`（建 Canvas/EventSystem、持有四个视图、**订阅事件切界面、把按钮点击翻成 `GameRequestEvent`**，不认识 `LevelController`）、`MainMenuView`（开始游戏/退出）、`HudView`（顶部条：剩余水果 / 得分 / 暂停按钮）、`PauseView`（继续/重新开始/返回主菜单）、`ResultView`（过关/被抓结算 + 重来）、`ErrorView`（配置校验失败面板）
+- `Assets/_Project/Scripts/Core/`：`GameEvents`（强类型事件结构 + `GameState` / `GameRequestType`）、`GameEventBus`（订阅/发布 + 最近 50 条事件流水，`DumpRecentTrace`）、`GameStateMachine`（状态白名单迁移）、`ScoreRules`（得分纯函数，便于单测）
+- `Assets/_Project/Scripts/Save/`：`SaveData`（version / bestScore / clearCount）、`SaveService`（`persistentDataPath/save.json` 读写；缺失/损坏/旧版本回退默认值并打 Warning；`OverridePath` 供测试）
+- 程序集：`Scripts/Game.Runtime.asmdef`、`Tests/EditMode/Game.Tests.EditMode.asmdef`、`Tests/PlayMode/Game.Tests.PlayMode.asmdef`
+- `Assets/_Project/Tests/`：`EditMode/` 6 个测试类 62 例（数值 / 校验 / 状态机 / 事件总线 / 网格 / 存档），`PlayMode/BootFlowTests.cs` 5 例（主菜单→开始→暂停/继续→过关写档→重来重置→被抓→返回主菜单）
+- `Assets/_Project/Scripts/UI/`：`UiKit`（统一配色/字号/锚点 + 文本、按钮、卡片工厂）、`UIRoot`（建 Canvas/EventSystem、持有四个视图、**订阅事件切界面、把按钮点击翻成 `GameRequestEvent`**，不认识 `LevelController`）、`MainMenuView`（开始游戏/退出/历史最高分）、`HudView`（顶部条：剩余水果 / 得分 / 暂停按钮）、`PauseView`（继续/重新开始/返回主菜单）、`ResultView`（过关/被抓结算 + 最高分/新纪录 + 重来）、`ErrorView`（配置校验失败面板）
 - `Assets/_Project/Scripts/Config/`：`SO_GameConfig`（全局数值 + 关卡表）、`SO_LevelConfig`（单关字符地图）、`LevelValidator`（L3.1 校验：坏配置给出关卡 ID + 行列 + 原因的报错）
 - `Assets/_Project/Config/`：`SO_GameConfig.asset`、`LV_01.asset`（配置资产，改数值/关卡只改这里）
-- 尚未创建：Save、Tests、Prefabs；`Assets/Scenes/SampleScene.unity` 为模板遗留，未加入构建
+- 尚未创建：Prefabs（占位实体仍由代码生成）；`Assets/Scenes/SampleScene.unity` 为模板遗留，未加入构建
 
 ---
 
@@ -273,19 +278,33 @@ flowchart LR
 
 ## 7. 测试策略
 
-| 类型 | 内容 | 模式 |
-| --- | --- | --- |
-| 核心数值 | 得分计算、命数扣减与下限、过关奖励 | EditMode |
-| 状态切换 | 合法/非法状态迁移（暂停时不能再暂停、结算后不能直接改数据） | EditMode |
-| 边界条件 | `LevelValidator` 对缺 `P` / 多 `P` / 行长不等 / 无水果的拦截 | EditMode |
-| 对局流程 | 开始→吃果→过关→结算→重开；被敌人抓到→掉命→失败 | PlayMode |
+框架：Unity Test Framework（NUnit）。程序集隔离：`Game.Runtime`（`Scripts/Game.Runtime.asmdef`）、`Game.Tests.EditMode`（仅 Editor）、`Game.Tests.PlayMode`。
+
+**怎么跑**
+- 编辑器：`Window > General > Test Runner` → EditMode / PlayMode → `Run All`
+- 命令行：`Unity.exe -batchmode -runTests -testPlatform EditMode -projectPath <项目目录> -testResults Logs/editmode-results.xml`（PlayMode 把 `EditMode` 换成 `PlayMode`，建议去掉 `-nographics`）
+
+**当前 67 个用例全部通过**（2026-12-31 批处理实测：EditMode 62/62，PlayMode 5/5）
+
+| 测试类 | 类型 | 覆盖内容 | 用例数 |
+| --- | --- | --- | --- |
+| `ScoreRulesTests` | 核心数值 | 吃果得分读配置、过关总分公式（3 果=500、0 果=200、线性缩放） | 4 |
+| `LevelValidatorTests` | 边界条件 | 合法配置放行；空配置 / 短行 / 缺 P / 双 P / 边界非墙 / 非法字符（带行列定位）/ 无水果 / 无敌人 / 空 grid / 时长约束 / 负分 / 空关卡表 / 空引用 / 重复 levelId | 15 |
+| `GameStateMachineTests` | 状态切换 | 7 条合法迁移成功；15 条非法迁移被拒且状态不变；完整通关路径；Result 无出口 | 25 |
+| `GameEventBusTests` | 事件总线 | 发布送达、退订生效、多订阅者、无订阅者不抛、异常订阅者隔离、流水含事件/载荷/发布方法、流水容量裁剪 | 7 |
+| `LevelGridTests` | 边界条件 | 地图解析（尺寸/出生点/水果/敌人）、可通行规则（墙/冰砖/越界）、格子↔世界坐标、坏地图抛异常 | 4 |
+| `SaveServiceTests` | 存档 | 缺档默认值、读写往返、覆盖写、旧版本忽略、损坏 JSON 回退、负值钳制、空数据保护 | 7 |
+| `BootFlowTests` | 对局流程（PlayMode） | 启动进主菜单；开始/暂停/继续（含暂停中重复暂停）；吃完水果过关 + 写档 + 重来重置；被抓结算不写档；返回主菜单 | 5 |
 
 ---
 
 ## 8. 存档
 
-`Application.persistentDataPath/save.json`，字段：`bestScore`、`unlockedLevel`、`masterVolume`、`sfxVolume`、`version`。
-退出重进后最高分与解锁进度不丢；存档带版本号，读取失败时回退默认值并提示。
+- 位置：`Application.persistentDataPath/save.json`（JSON 文本，人可读）。PlayMode/EditMode 测试用 `SaveService.OverridePath` 指向临时文件，不碰真实存档
+- 字段：`version`（结构版本，当前 1）、`bestScore`（历史最高单局得分）、`clearCount`（累计通关次数）
+- 写入时机：**过关时**（`FinishLevel(true)`）；失败不写档
+- 读取时机：`LevelController.Awake()` 读档后发 `SaveDataLoadedEvent` → 主菜单显示「历史最高分」；结算界面显示「历史最高分」或高亮「新纪录！」
+- 容错：文件不存在 / JSON 损坏 / 版本不一致 → 回退默认值并打 `[Save]` Warning；负值钳制为 0；写档失败只警告不阻断流程
 
 ---
 
@@ -308,8 +327,8 @@ flowchart LR
 ## 10. 已知问题
 
 - [ ] 仅 1 关、无选关；被抓一次即失败（无命数）；冰砖不可破坏；只能捡水果，没有破冰操作
+- [ ] 存档只记录最高分 / 通关次数（没有设置项、选关解锁）；仅 1 关
 - [ ] 界面全部用代码构建（无 Prefab），HUD 字体动态取系统字体（换到无中文字体的机器会变方块）
-- [ ] 暂无测试、无存档、无打包验证
 - [ ] 美术全部为占位图形，手感（移动/破冰节奏）尚未调
 
 ---

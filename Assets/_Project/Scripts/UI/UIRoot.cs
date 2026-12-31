@@ -57,6 +57,7 @@ namespace BadIceCream
             _events.Subscribe<ScoreChangedEvent>(OnScoreChanged);
             _events.Subscribe<LevelFinishedEvent>(OnLevelFinished);
             _events.Subscribe<ConfigValidationFailedEvent>(OnConfigValidationFailed);
+            _events.Subscribe<SaveDataLoadedEvent>(OnSaveDataLoaded);
 
             HideAll();
         }
@@ -70,6 +71,7 @@ namespace BadIceCream
             _events.Unsubscribe<ScoreChangedEvent>(OnScoreChanged);
             _events.Unsubscribe<LevelFinishedEvent>(OnLevelFinished);
             _events.Unsubscribe<ConfigValidationFailedEvent>(OnConfigValidationFailed);
+            _events.Unsubscribe<SaveDataLoadedEvent>(OnSaveDataLoaded);
         }
 
         private void Request(GameRequestType type, string source)
@@ -132,7 +134,12 @@ namespace BadIceCream
 
         private void OnLevelFinished(LevelFinishedEvent e)
         {
-            Result.Show(e.Win, e.Score);
+            Result.Show(e.Win, e.Score, e.BestScore, e.IsNewRecord);
+        }
+
+        private void OnSaveDataLoaded(SaveDataLoadedEvent e)
+        {
+            MainMenu.SetBestScore(e.BestScore);
         }
 
         private void OnConfigValidationFailed(ConfigValidationFailedEvent e)

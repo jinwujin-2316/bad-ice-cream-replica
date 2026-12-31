@@ -80,16 +80,33 @@ namespace BadIceCream
         }
     }
 
-    /// <summary>逻辑 → UI：本局结束（Win = 过关 / 失败）。</summary>
+    /// <summary>逻辑 → UI：本局结束（Win = 过关 / 失败）；顺带带上存档里的最高分与新纪录标记。</summary>
     public readonly struct LevelFinishedEvent
     {
         public readonly bool Win;
         public readonly int Score;
+        public readonly int BestScore;
+        public readonly bool IsNewRecord;
 
-        public LevelFinishedEvent(bool win, int score)
+        public LevelFinishedEvent(bool win, int score, int bestScore, bool isNewRecord)
         {
             Win = win;
             Score = score;
+            BestScore = bestScore;
+            IsNewRecord = isNewRecord;
+        }
+    }
+
+    /// <summary>启动读档 → UI：把最高分 / 通关次数交给界面展示（UI 不直接读存档文件）。</summary>
+    public readonly struct SaveDataLoadedEvent
+    {
+        public readonly int BestScore;
+        public readonly int ClearCount;
+
+        public SaveDataLoadedEvent(int bestScore, int clearCount)
+        {
+            BestScore = bestScore;
+            ClearCount = clearCount;
         }
     }
 

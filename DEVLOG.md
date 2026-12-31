@@ -509,3 +509,43 @@
 - EditMode 测试：状态机非法迁移、校验器 5 种坏关卡、事件总线订阅/退订、得分计算
 - PlayMode 测试：完整过关 / 被抓 / 重开后状态重置
 - `SaveService`：最高分 / 已解锁 / 音量 存 `persistentDataPath/save.json`
+
+---
+
+## 2026-12-31 · [L3.3 待运行确认] 工程规范达标：asmdef + 67 个测试全绿 + 本地存档/最高分
+
+**目标**：L3.3「至少 3 类基本测试全部通过 + 存档 + README/架构图/按功能提交」。
+
+**提交**：`feat: L3.3 工程规范——asmdef / 67 个测试 / 存档与最高分展示`
+
+### 做了什么
+- **程序集**：`Scripts/Game.Runtime.asmdef`（引用 `UnityEngine.UI`）；`Tests/EditMode/Game.Tests.EditMode.asmdef`（仅 Editor）、`Tests/PlayMode/Game.Tests.PlayMode.asmdef`（引用 Game.Runtime + TestRunner + nunit，仅 `UNITY_INCLUDE_TESTS` 生效）
+- **测试（7 个类，67 例）**：
+  - EditMode 62：`ScoreRulesTests`(4)、`LevelValidatorTests`(15)、`GameStateMachineTests`(25)、`GameEventBusTests`(7)、`LevelGridTests`(4)、`SaveServiceTests`(7)
+  - PlayMode 5（`BootFlowTests`，真实加载 Boot 场景）：启动进主菜单 / 开始-暂停-继续（含暂停中重复暂停）/ 吃完水果过关+写档+重来重置 / 被抓不写档 / 返回主菜单
+- **为可测性做的小重构**：得分公式抽成纯函数 `Core/ScoreRules.cs`（LevelController 调用它）；`GameStateMachine` 加构造函数可指定起点（默认仍 Boot）
+- **存档**：`Save/SaveData.cs`（version=1 / bestScore / clearCount）、`Save/SaveService.cs`（`persistentDataPath/save.json`，缺档/坏档/旧版本回退默认值 + Warning，负值钳制，`OverridePath` 测试专用）
+- **事件扩展**：`LevelFinishedEvent` 增 `BestScore` / `IsNewRecord`；新增 `SaveDataLoadedEvent`
+- **流程/界面接入**：`Awake` 读档 → 发 `SaveDataLoadedEvent` → 主菜单显示「历史最高分」；`FinishLevel(true)` 记通关次数/最高分并写档 → 结算显示「历史最高分」或高亮「新纪录！」；失败不写档
+- **批处理实测**：`-runTests -testPlatform EditMode` → **62/62 通过**；`PlayMode` → **5/5 通过**，无编译错误（结果 XML 在 `Logs/`，不入库）
+
+### 关键决定与取舍
+- **得分抽纯函数**：让「核心数值计算」这类测试不用起场景，测的是真代码（LevelController 也走 `ScoreRules`）
+- **存档只存真实用到的字段**：bestScore / clearCount；之前 README 计划里的 `unlockedLevel / masterVolume` 没实现就不写进存档（文档已同步改回实际），避免“假装有功能”
+- **存档失败软处理**：读档失败回退默认值 + `[Save]` Warning；写档失败只警告——坏档会被重置，但有日志可查
+- **测试不污染真实存档**：`SaveService.OverridePath` 测试缝（正式运行保持 null），PlayMode 测试写临时文件
+- **坑**：Roslyn 编译先报 `UiKit.Accent` 不存在（主菜单最高分文字用了它）→ 补进色板；测试文件里 `Object` 与 `System.Object` 歧义 → 全限定 `UnityEngine.Object`
+
+### 验证
+- [x] Roslyn 编译运行时脚本 exit 0
+- [x] Unity 批处理：EditMode 62/62、PlayMode 5/5 全绿
+- [ ] **待用户确认**：
+  1. `Window > General > Test Runner` → EditMode `Run All`（应 62 绿）→ PlayMode `Run All`（应 5 绿）
+  2. Play：主菜单显示「历史最高分  —」（首次）；过关 500 → 结算「新纪录！历史最高分  500」；返回主菜单 →「历史最高分  500」
+  3. **退出 Play 再 Play（或重开 Unity）→ 主菜单仍显示「历史最高分  500」**（退出重进数据不丢）
+  4. 再过关一次 500 → 结算不再显示新纪录，只显示「历史最高分 500」
+  5. 被抓：结算仍显示历史最高分，但通关次数/最高分不变
+  6. 存档文件位置：`C:/Users/<你>/AppData/LocalLow/DefaultCompany/Bad Ice-Cream replica\save.json`（想重置记录删它即可）
+
+### 下一步（L3.3 → L4.1）
+- 达标后进入 L4：**关卡可解性验证**最小闭环——BFS 求解器算每关「最少步数 / 最少破冰数 / 状态数」，先对 `LV_01` 出第一份结果
