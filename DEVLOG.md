@@ -346,4 +346,4 @@
 
 ### 下一步（L2.3 只剩两项）
 1. **打包验证**：关闭 Unity 后我用 `-buildWindows64Player` 批处理打包并记录产物大小/启动结果；或用户在 `File > Build Profiles` 手动 Build
-2. **GitHub 推送**：建空仓库后 `git push -u origin main`（目前本地 8 个提交都在本地）
+2. **GitHub 推送**：建空仓库后 `git push -u origin main`（目前 9 个提交都在本地）
