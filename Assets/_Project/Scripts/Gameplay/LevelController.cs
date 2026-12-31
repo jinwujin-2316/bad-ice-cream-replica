@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
 
 namespace BadIceCream
 {
@@ -8,8 +9,8 @@ namespace BadIceCream
     /// 关卡入口（挂在本场景的 "Game" 对象上）：
     ///   1. 读写死的地图字符串，用占位方块拼出地板 / 冰墙 / 冰块；
     ///   2. 生成三个实体：玩家、水果、敌人；
-    ///   3. L1 阶段只用 Debug.Log 输出「吃到水果 / 过关 / 被抓」。
-    /// 后续：L3.1 地图与数值挪到 ScriptableObject，L3.2 换成状态机 + 事件总线，L1.2 加 HUD。
+    ///   3. 判定吃水果 / 过关 / 被抓，驱动 HUD 显示得分与结算横幅，结算后按 R 重开。
+    /// 后续：L2 加主菜单与暂停；L3.1 地图与数值挪到 ScriptableObject；L3.2 换成状态机 + 事件总线。
     /// </summary>
     public sealed class LevelController : MonoBehaviour
     {
@@ -31,13 +32,19 @@ namespace BadIceCream
         private const float FruitY = 0.42f;
         private const float EnemyY = 0.42f;
 
+        private const int ScorePerFruit = 100;
+        private const int ClearBonus = 200;
+
         public static LevelController Instance { get; private set; }
 
         public LevelGrid Grid { get; private set; }
         public PlayerController Player { get; private set; }
         public EnemyAI[] Enemies { get; private set; }
+        public HudController Hud { get; private set; }
 
+        public int TotalFruits { get; private set; }
         public int RemainingFruits => _fruits.Count;
+        public int Score { get; private set; }
         public bool IsFinished { get; private set; }
 
         private readonly List<Fruit> _fruits = new List<Fruit>();
@@ -53,9 +60,21 @@ namespace BadIceCream
         {
             Instance = this;
             Grid = new LevelGrid(DefaultMap);
+            Hud = gameObject.AddComponent<HudController>();
             CreateMaterials();
             BuildBoard();
             SpawnEntities();
+
+            TotalFruits = _fruits.Count;
+            Hud.SetFruitCount(RemainingFruits, TotalFruits);
+            Hud.SetScore(Score);
+        }
+
+        private void Update()
+        {
+            // L1.3：结算后按 R 重开。直接重载当前场景，所有状态自然回到初始值。
+            if (IsFinished && Input.GetKeyDown(KeyCode.R))
+                SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 
         private void OnDestroy()
@@ -169,12 +188,19 @@ namespace BadIceCream
 
                 Destroy(_fruits[i].gameObject);
                 _fruits.RemoveAt(i);
+
+                Score += ScorePerFruit;
+                Hud.SetScore(Score, true);
+                Hud.SetFruitCount(RemainingFruits, TotalFruits, true);
                 Debug.Log($"[Level] 吃到水果，剩余 {_fruits.Count}");
 
                 if (_fruits.Count == 0)
                 {
                     IsFinished = true;
                     Player.InputEnabled = false;
+                    Score += ClearBonus;
+                    Hud.SetScore(Score);
+                    Hud.ShowBanner("过关！");
                     Debug.Log("[Level] 全部水果收集完成 —— 过关！");
                 }
                 return;
@@ -186,6 +212,7 @@ namespace BadIceCream
             if (IsFinished) return;
             IsFinished = true;
             Player.InputEnabled = false;
+            Hud.ShowBanner("被抓住了！");
             Debug.Log("[Level] 被敌人抓到 —— 失败！");
         }
 
