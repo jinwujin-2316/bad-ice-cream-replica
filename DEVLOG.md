@@ -444,3 +444,68 @@
 ### 下一步（L3.2 架构解耦）
 - 引入 `GameStateMachine`（Boot → MainMenu → Playing ⇄ Paused → Result）与 `GameEventBus`（强类型事件 + 开发构建事件流水日志）
 - UI 改成只订阅事件 / 只发请求；`LevelController` 不再直接调 HUD
+
+---
+
+## 2026-12-31 · [L3.1 达标] 用户实测通过：改表生效 + 三类坏配置报错
+
+**证据**（用户三张截图）
+1. `SO_GameConfig.scorePerFruit` 改 250 → 吃 1 个水果 HUD 显示 `得分 250`（改表不改代码，立即生效）
+2. `LV_01` 第 2 行删掉一个 `.`（长度 12）→ 出现「配置校验失败」面板，列出 2 条：
+   `[LV_01] 第 2 行长度 12 ≠ 第 1 行宽度 13`、`[LV_01] 玩家出生点 P 必须恰好 1 个（当前 0 个）`；Console 对应 2 条 `[Config]` 红色 Error，没有进入游戏
+   - 说明：第 2 条是第 1 条的连带结果（该行长度不对被跳过统计，所以 P 计数为 0），属预期行为
+3. `enemyMoveDuration` 改 0.6 → 面板 `enemyMoveDuration（0.6）不能大于 enemyStepInterval（0.45），否则上一步没走完就重新计时`
+4. 测试后配置已改回原值（工作区干净）
+
+**定级**：L3.1 达标 → 进入 L3.2。
+
+---
+
+## 2026-12-31 · [L3.2 待运行验证] 状态机 + 事件总线：UI 与逻辑解耦
+
+**目标**：L3.2「状态机管理流程；事件总线解耦 UI 与战斗逻辑，UI 不直接改战斗数据」。
+
+**提交**：`refactor: L3.2 状态机 + 事件总线解耦 UI 与逻辑（含 L3.1 达标记录）`
+
+### 做了什么
+- 新增 `Scripts/Core/`：
+  - `GameEvents.cs`：`GameState`（Boot / MainMenu / Playing / Paused / Result / Error）、`GameRequestType`（StartGame / Pause / Resume / Restart / BackToMainMenu / Quit）+ 7 个强类型 `readonly struct` 事件：
+    `GameRequestEvent`、`GameStateChangedEvent`、`FruitCountChangedEvent`、`ScoreChangedEvent`、`LevelFinishedEvent`、`ConfigValidationFailedEvent`
+  - `GameStateMachine.cs`：白名单迁移（Boot→MainMenu/Error/Playing；MainMenu→Playing；Playing→Paused/Result；Paused→Playing；Result/Error 无出口）；非法迁移返回 `false` 且不改状态
+  - `GameEventBus.cs`：泛型 `Subscribe<T> / Unsubscribe<T> / Publish<T>`；**每次 Publish 记一条流水**（时间 + 事件名 + 载荷 + `[CallerMemberName]` 发布方法名），保留最近 50 条，`DumpRecentTrace(n)` 可读；逐个订阅者 try/catch，单点异常不拖垮其它订阅者
+- 重写 `UIRoot`：不再接收 `Action` 回调，改为 `Bind(GameEventBus)`：
+  - 订阅 5 个事件：`StateChanged` → 切界面；`FruitCountChanged` / `ScoreChanged` → 刷 HUD；`LevelFinished` → 弹结算；`ConfigValidationFailed` → 弹错误面板
+  - 按钮点击 → `Publish(GameRequestEvent)`，带来源文案（如 `主菜单/开始游戏`、`暂停面板/重新开始`）
+  - `OnDestroy` 退订 5 个事件
+- 重写 `LevelController`：
+  - 持有 `GameStateMachine _fsm` 与 `GameEventBus _events`；**删除所有 `_ui` 视图引用**
+  - `ChangeState(next)`：`TryTransition` 通过 → `ApplyStateSideEffects()`（`Time.timeScale` / 玩家输入）→ 发 `GameStateChangedEvent`；失败打 `[Flow] 非法状态迁移被拒绝`
+  - 订阅 `GameRequestEvent` 统一处理 开始/暂停/继续/重来/回主菜单/退出；Esc、R 也走请求事件（与按钮同一条路径）
+  - 吃水果发 `ScoreChanged(Δ)` + `FruitCountChanged`；过关/被抓 → 先切 Result 再发 `LevelFinished`；配置错 → 发 `ConfigValidationFailed` 再切 Error
+  - `Update` 新增 `F1`：打印最近 20 条事件流水
+
+### 关键决定与取舍
+- **事件总线用实例而不是 static**：随场景销毁，重载场景不会残留旧订阅；代价是 UI 必须通过 `Bind(bus)` 拿到引用（但拿不到 LevelController，解耦依然成立）
+- **请求也走事件**：按钮与 Esc 都发 `GameRequestEvent`，Flow 只有一个入口，方便加日志与测试；「UI 不直接改战斗数据」是结构上保证的
+- **状态机白名单**：`PauseGame()` 仍有 `Current == Playing` 守卫（连点时不刷日志），状态机的拒绝逻辑作为第二道闸（L3.3 单测会直接验证 `Paused→Paused`、`Result→Playing` 等非法迁移被拒）
+- **副作用留在 LevelController**：`Time.timeScale` / `Player.InputEnabled` 不属于 UI，也不属于状态机本体，由 Flow 在切换成功后统一应用
+- **调试**：`[CallerMemberName]` 让调用处零样板，流水自动写着「由哪个方法发布」；配 `F1` 随时看
+
+### 验证
+- [x] Roslyn 编译全部脚本：**exit 0，0 error 0 warning**
+- [x] `grep` 确认 `LevelController` 不再有 `_ui.` 引用、无旧 `Phase/IsFinished` 残留
+- [ ] **待用户回归**（重点：行为要和 L3.1 时完全一致，不能因为重构改坏）：
+  1. 主菜单 → 开始 → 吃 3 个水果（分数/数量弹动、过关 500）→ 重来（直接开局）→ 被抓 → 返回主菜单
+  2. 游玩中 Esc / 暂停按钮 → 暂停且敌人冻结；继续游戏 / Esc → 恢复；暂停面板的「重新开始」「返回主菜单」正常
+  3. 在任意界面按 **F1**：Console 打印「最近 N 条事件」，能看到类似
+     `[x.xxs] GameRequestEvent {Type=StartGame, Source='主菜单/开始游戏'}  ← Request`
+     `[x.xxs] GameStateChangedEvent {Previous=MainMenu, Current=Playing}  ← ChangeState`
+     `[x.xxs] ScoreChangedEvent {Score=100, Delta=100, Animate=True}  ← CollectFruitAt`
+  4. 快速连点重开 / 连点继续 / 暂停中再点暂停：不崩、不重复结算，Console 无 `[Flow] 非法状态迁移` 刷屏
+  5. 故意把 `LV_01` 改坏一行 → 仍弹出「配置校验失败」面板（现在走的是 `ConfigValidationFailedEvent`），改回后恢复
+
+### 下一步（L3.3 工程规范达标）
+- 加 asmdef（Runtime / EditMode Tests / PlayMode Tests）
+- EditMode 测试：状态机非法迁移、校验器 5 种坏关卡、事件总线订阅/退订、得分计算
+- PlayMode 测试：完整过关 / 被抓 / 重开后状态重置
+- `SaveService`：最高分 / 已解锁 / 音量 存 `persistentDataPath/save.json`

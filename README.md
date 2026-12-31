@@ -3,7 +3,7 @@
 > 学习用复刻项目：用 Unity 6 + URP 2D 重做 Nitrome 经典小游戏《Bad Ice-Cream》的核心玩法（网格冰面 / 破冰 / 收集水果 / 躲避敌人）。
 > 不含任何原版美术与音频资源，画面全部使用占位图形，仅用于个人学习与作品集展示。
 
-**当前状态**：`L2.3 已达标`（L2 全部达成）→ `L3.1 待运行验证`（数值/关卡外置到 SO + 校验器 + 错误面板已交付，csc 编译 0 error）
+**当前状态**：`L3.1 已达标` → `L3.2 待运行验证`（`GameStateMachine` + `GameEventBus` 重构完成，UI 只订阅事件 / 发请求；csc 编译 0 error）
 **仓库地址**：<https://github.com/jinwujin-2316/bad-ice-cream-replica>
 
 | 项 | 内容 |
@@ -44,6 +44,7 @@
 | 重来（结算后） | 结算面板 `重来` 按钮 或 `R` |
 | 返回主菜单 | 暂停面板 / 结算面板的 `返回主菜单` |
 | 破冰 | 朝冰砖方向持续按住（**尚未实现**，排在 L2 之后） |
+| 打印事件流水（调试） | `F1` → Console 输出最近 20 条事件（时间 / 事件 / 载荷 / 发布方法） |
 
 ---
 
@@ -58,9 +59,9 @@
 | L1.3 闭环成立 | 开始→胜负→结算→重开，连玩 3 次不崩 | [x] 达标 | 用户实测连续 3 局（过关、过关、被抓失败），Console 10 条 Log、0 error / 0 warning |
 | L2.1 界面成体系 | 主菜单/战斗界面/结算界面分离，命名有规范 | [x] 达标 | 用户实测四界面与按钮正常；四个独立视图 + `UiKit` 统一配色字号 + `UI_` 命名 |
 | L2.2 流程稳定 | 开始/暂停/结束/重开不丢状态，边界不崩，有 60 秒演示视频 | [x] 达标 | 53 秒无剪辑演示视频 `docs/media/demo-60s.mp4`（完整流程）；快速连点重开正常；已修复相向换格穿透 bug |
-| L2.3 投得出简历 | 数值集中管理、可打包、README 完整、GitHub 提交记录 | [x] 达标 | 数值集中在 `Core/GameConfig.cs`；Windows 包批处理构建 + 8 秒冒烟 ✓；README 操作/依赖/已知问题完整；GitHub 仓库公开并推送全部提交 |
-| L3.1 数据外置 | ScriptableObject 配置驱动 + 缺表/字段校验报错 | [ ] 待运行验证 | `Config/SO_GameConfig.asset` 引用 `LV_01.asset`；`LevelValidator` 校验数值与地图（行列/边界/P/F/E/非法字符/levelId 重复）；坏配置停在「配置校验失败」面板；csc 编译 0 error |
-| L3.2 架构解耦 | 状态机管理流程 + 事件总线解耦 UI 与逻辑 | [ ] | — |
+| L2.3 投得出简历 | 数值集中管理、可打包、README 完整、GitHub 提交记录 | [x] 达标 | Windows 包批处理构建 + 8 秒冒烟 ✓；README 操作/依赖/已知问题完整；GitHub 仓库公开并推送全部提交（数值集中一项后来演进为 `SO_GameConfig`） |
+| L3.1 数据外置 | ScriptableObject 配置驱动 + 缺表/字段校验报错 | [x] 达标 | 用户实测：`scorePerFruit=250` 改表生效；`LV_01` 删 1 字符 →「配置校验失败」面板列出 `[LV_01] 第 2 行长度 12 ≠ 第 1 行宽度 13` 等；`enemyMoveDuration=0.6` → 报不能大于 stepInterval；Console 打 `[Config]` Error |
+| L3.2 架构解耦 | 状态机管理流程 + 事件总线解耦 UI 与逻辑 | [ ] 待运行验证 | `Core/GameStateMachine`（白名单迁移，非法迁移拒绝）、`Core/GameEventBus`（强类型事件 + 最近 50 条流水 + `CallerMemberName` 来源，F1 打印）、`Core/GameEvents`；`UIRoot` 只订阅/发请求；`LevelController` 不引用界面；csc 0 error |
 | L3.3 工程规范达标 | 3 类测试全过 + 存档 + 架构图 + 按功能提交 | [ ] | — |
 | L4.1 亮点立项 | 选定“关卡可解性验证”并做出最小闭环 | [ ] | — |
 | L4.2 验证闭环 | 假设→实现→模拟→结论，有图表与报告 | [ ] | — |
@@ -78,6 +79,8 @@
 | 2026-12-31 | **L2.2 达标** | 53 秒无剪辑演示视频覆盖完整流程；快速连点重开已验；修复相向换格穿透 bug；Console 0 error | L2.3：打包验证 + GitHub 推送（L2.2 视频 53s，若严格 60s 可补录） |
 | 2026-12-31 | **L2.3 达标 · L2 收口** | 数值集中 ✓、Windows 可打包并可运行 ✓、README 完整 ✓、GitHub 仓库成功推送并可公开访问 ✓ | 进入 L3.1：SO 配置驱动 + 校验（护城河起点） |
 | 2026-12-31 | L3.1 待验证 | 数值/关卡迁到 SO 资产、LevelValidator + 错误面板；静态 GameConfig 删除；Roslyn 编译 0 error 0 warning | 运行确认：改表生效 + 坏配置报错 |
+| 2026-12-31 | **L3.1 达标** | 用户实测：改表生效（250 分）、坏地图报 `[LV_01] 行长度 12≠13`、时长约束报错面板 + Console `[Config]` Error | L3.2：状态机 + 事件总线（已交付待验证） |
+| 2026-12-31 | L3.2 待验证 | 状态机 + 事件总线重构完成；csc 编译 0 error 0 warning | 运行回归全流程 + F1 事件流水 |
 
 ---
 
@@ -147,67 +150,84 @@ DEVLOG.md                   # 开发日志（按迭代追加）
 
 **当前实际情况**（2026-12-31）：
 - `Assets/_Project/Scenes/Boot.unity`（Build Settings 唯一场景）：`Main Camera`（正交，Euler X=60°，Size 5，实色背景）、`Ground`（Plane 19×13.5 单位，`M_Ground` 材质）、`Directional Light`、`Global Volume`、`Game`（挂 `LevelController`，运行时生成棋盘与实体）
-- `Assets/_Project/Scripts/Gameplay/`：`LevelGrid`（纯 C# 地图解析/坐标换算/可通行判断）、`LevelController`（先校验配置，再按 `SO_LevelConfig.grid` 用占位方块生成地板/冰墙/冰块，生成并管理实体，管流程：主菜单→游玩⇄暂停→结算，判定得分与胜负，重开/回主菜单靠重载场景）、`PlayerController`（WASD/方向键网格移动）、`Fruit`（占位球体 + 悬浮动画）、`EnemyAI`（按间隔用 BFS 最短路朝玩家走一格）
-- `Assets/_Project/Scripts/UI/`：`UiKit`（统一配色/字号/锚点 + 文本、按钮、卡片工厂）、`UIRoot`（建 Canvas 与 EventSystem、持有四个视图、转发按钮回调）、`MainMenuView`（开始游戏/退出）、`HudView`（顶部条：剩余水果 / 得分 / 暂停按钮）、`PauseView`（继续/重新开始/返回主菜单）、`ResultView`（过关/被抓结算 + 重来）
+- `Assets/_Project/Scripts/Gameplay/`：`LevelGrid`（纯 C# 地图解析/坐标换算/可通行判断）、`LevelController`（校验配置 → 按 `SO_LevelConfig.grid` 用占位方块生成地板/冰墙/冰块 → 生成并管理实体 → 流程交由 `GameStateMachine`，对外只发事件、只订阅请求，不引用界面）、`PlayerController`（WASD/方向键网格移动）、`Fruit`（占位球体 + 悬浮动画）、`EnemyAI`（按间隔用 BFS 最短路朝玩家走一格）
+- `Assets/_Project/Scripts/Core/`：`GameEvents`（强类型事件结构 + `GameState` / `GameRequestType`）、`GameEventBus`（订阅/发布 + 最近 50 条事件流水，`DumpRecentTrace`）、`GameStateMachine`（状态白名单迁移）
+- `Assets/_Project/Scripts/UI/`：`UiKit`（统一配色/字号/锚点 + 文本、按钮、卡片工厂）、`UIRoot`（建 Canvas/EventSystem、持有四个视图、**订阅事件切界面、把按钮点击翻成 `GameRequestEvent`**，不认识 `LevelController`）、`MainMenuView`（开始游戏/退出）、`HudView`（顶部条：剩余水果 / 得分 / 暂停按钮）、`PauseView`（继续/重新开始/返回主菜单）、`ResultView`（过关/被抓结算 + 重来）、`ErrorView`（配置校验失败面板）
 - `Assets/_Project/Scripts/Config/`：`SO_GameConfig`（全局数值 + 关卡表）、`SO_LevelConfig`（单关字符地图）、`LevelValidator`（L3.1 校验：坏配置给出关卡 ID + 行列 + 原因的报错）
 - `Assets/_Project/Config/`：`SO_GameConfig.asset`、`LV_01.asset`（配置资产，改数值/关卡只改这里）
 - 尚未创建：Save、Tests、Prefabs；`Assets/Scenes/SampleScene.unity` 为模板遗留，未加入构建
 
 ---
 
-## 5. 架构设计（目标态）
+## 5. 架构设计（L3.2 已落地）
 
-> L1–L2 阶段先用最简单的 `GameManager` 跑通，L3.2 再重构成下面这版，并在 DEVLOG 里记录重构前后对比。
+### 5.1 流程状态机（`GameStateMachine`）
 
-### 5.1 流程状态机
+状态：`Boot / MainMenu / Playing / Paused / Result / Error`。**只允许白名单内的迁移**，非法迁移（如 暂停中再暂停、结算后再操作）返回 `false` 并记一条警告，不会把状态搞乱。
 
 ```mermaid
 stateDiagram-v2
     [*] --> Boot
-    Boot --> MainMenu: 配置加载与校验通过
-    Boot --> [*]: 配置错误 → 报错面板
-    MainMenu --> Playing: 开始游戏 / 选关
-    Playing --> Paused: Esc
-    Paused --> Playing: 继续
-    Paused --> MainMenu: 返回主菜单
-    Playing --> Result: 水果清空 / 命耗尽
-    Result --> Playing: 重开本关
-    Result --> MainMenu: 返回
+    Boot --> MainMenu: 配置校验通过
+    Boot --> Error: 校验失败（错误面板）
+    Boot --> Playing: 重开（重载场景后直接开局）
+    MainMenu --> Playing: 开始游戏（请求）
+    Playing --> Paused: Esc / 暂停按钮
+    Paused --> Playing: 继续 / Esc
+    Playing --> Result: 水果清空 / 被敌人抓到
+    Result --> [*]: 重来 / 回主菜单 = 重载场景 → 新 Boot
+    Error --> [*]
 ```
 
 ### 5.2 模块与数据流
 
 ```mermaid
 flowchart LR
-    Input[Input System] --> Player[PlayerController]
-    Player -- 发布: 移动/破冰/拾取 --> EB[(GameEventBus)]
-    Enemy[EnemyAI] -- 发布: 抓到玩家 --> EB
-    LC[LevelController] -- 订阅: 计分与胜负判定 --> EB
-    LC -- 请求切换状态 --> SM[GameStateMachine]
-    SM -- 发布: 状态变化 --> EB
-    EB --> HUD[HudView]
-    EB --> Result[ResultView]
-    HUD -- 请求: 暂停/重开 --> SM
-    Cfg[SO_GameConfig / SO_LevelConfig] --> LC
-    Cfg --> Player
-    Cfg --> Enemy
-    Save[SaveService] <--> SM
+    subgraph 输入与表现层
+        In[键盘输入]
+        UI[UIRoot + 4 个 View]
+    end
+    subgraph 流程与逻辑层
+        LC[LevelController]
+        SM[GameStateMachine]
+        PL[PlayerController]
+        EN[EnemyAI]
+    end
+    subgraph 数据层
+        Cfg[SO_GameConfig / SO_LevelConfig]
+    end
+    EB[(GameEventBus)]
+
+    In --> PL
+    In -- "Esc / R（发请求）" --> EB
+    PL -- "OnPlayerEnteredCell" --> LC
+    EN -- "OnEnemyEnteredCell" --> LC
+    LC -- 白名单迁移 --> SM
+    LC -- "发布 StateChanged / ScoreChanged / FruitCountChanged / LevelFinished / ConfigValidationFailed" --> EB
+    EB --> UI
+    UI -- "发布 GameRequestEvent（开始/暂停/继续/重来/回主菜单/退出）" --> EB
+    EB -- "订阅 Request" --> LC
+    Cfg --> LC
+    Cfg --> PL
+    Cfg --> EN
 ```
 
 **分工原则**
 
-- `LevelController` 是唯一改战斗数据（命数、剩余水果、得分）的地方
-- UI 只订阅事件、只发“请求”（暂停/重开），**不直接改战斗数据**
-- 事件总线用静态 `GameEventBus` + 强类型事件结构体；开发构建下记录事件流水日志，解决“谁发的事件难定位”（`Debug` 面板按帧倒序查看）
+- `LevelController` 是唯一改战斗数据（剩余水果、得分、状态）的地方；`Time.timeScale` 与玩家输入开关由它的 `ApplyStateSideEffects()` 统一管
+- 界面（`UIRoot` + 4 个 View）**不认识 `LevelController`、不读战斗数据**：按钮只发 `GameRequestEvent`；显示全靠订阅事件——`GameStateChangedEvent` 切界面，`ScoreChangedEvent` / `FruitCountChangedEvent` 刷 HUD，`LevelFinishedEvent` 弹结算，`ConfigValidationFailedEvent` 弹错误面板
+- 事件总线是**实例**（不 static，随场景销毁），事件是强类型 `struct`；每次 `Publish` 记一条流水（时间 + 事件名 + 载荷 + `[CallerMemberName]` 发布方法名），保留最近 50 条；**按 `F1` 打印最近 20 条** → 回答“事件总线怎么定位谁发的事件”
+- 订阅方在 `OnDestroy` 退订（`UIRoot`、`LevelController` 都已做），重载场景后不会重复触发
 
 ### 5.3 关键设计取舍（面试用）
 
 | 问题 | 选择 | 理由 | 代价 |
 | --- | --- | --- | --- |
-| 单场景 vs 多场景 | 单 `Boot` 场景 + 状态机 + UI 面板 Prefab | 切状态零加载、重开不重建场景、状态集中可控 | 需要自己管理面板生命周期 |
-| 配置用 SO 还是 CSV/JSON | `ScriptableObject` | 类型安全、Inspector 直接改、可引用 Prefab/贴图、无需写解析器 | 不能热更；若后续要做策划批量编辑再补 CSV 导入层 |
-| 敌人寻路 | 从玩家做一次 BFS 距离场，敌人沿梯度下降 | N 个敌人只算 1 次 BFS，无卡顿；天然回溯可追踪 | 只适用于均匀网格 |
-| 事件总线是否难调试 | 保留总线 + 事件流水日志 + 编译期强类型事件 | 解耦收益大于调试成本 | 需要约定“事件命名 / 谁发布谁负责” |
+| 单场景 vs 多场景 | 单 `Boot` 场景 + 状态机 + 代码构建的 UI 视图 | 切状态零加载、状态集中可控 | 界面显隐与生命周期要自己管，不能在 Scene 里拖控件 |
+| 配置用 SO 还是 CSV/JSON | `ScriptableObject` | 类型安全、Inspector 直接改、无需写解析器、带 `LevelValidator` 校验 | 不能热更；批量编辑多了再补 CSV 导入层 |
+| 重来 / 回主菜单 为什么重载场景 | `SceneManager.LoadScene` + `s_autoStartOnLoad` 静态标记 | 所有状态彻底重置，不用处理残留订阅 / 计时 / 实体 | 有一次加载停顿（几十 ms）；后续做多关时再改成不重载的快速重置 |
+| 敌人寻路（现状） | 每个敌人每次步进各跑一次 BFS（13×9 网格，开销可忽略） | 实现最简单、必然绕开墙 | 敌人多时重复计算；L4 再优化为「玩家 BFS 距离场」 |
+| 事件总线是否难调试 | 保留总线 + 强类型事件 + 流水日志（F1）+ CallerMemberName 来源 | 解耦收益大于调试成本 | 订阅/退订必须成对；事件多了要克制，避免“到处都在发事件” |
 | 双人模式 | 放到 L4 之后的可选扩展 | 不阻塞主线达标 | 输入与相机需要再抽象一层 |
 
 ---
