@@ -40,6 +40,8 @@ namespace BadIceCream
                 errors.Add($"enemyMoveDuration 必须大于 0（当前 {c.enemyMoveDuration}）");
             if (c.enemyMoveDuration > c.enemyStepInterval)
                 errors.Add($"enemyMoveDuration（{c.enemyMoveDuration}）不能大于 enemyStepInterval（{c.enemyStepInterval}），否则上一步没走完就重新计时");
+            if (c.iceActionCooldown < 0f)
+                errors.Add($"iceActionCooldown 不能为负（当前 {c.iceActionCooldown}）");
             if (c.scorePerFruit < 0)
                 errors.Add($"scorePerFruit 不能为负（当前 {c.scorePerFruit}）");
             if (c.clearBonus < 0)

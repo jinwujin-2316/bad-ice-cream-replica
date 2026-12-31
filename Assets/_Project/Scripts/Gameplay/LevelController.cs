@@ -15,6 +15,8 @@ namespace BadIceCream
     ///      本类不引用任何界面视图，界面也不引用本类；副作用（时间缩放、输入开关）仍由本类掌控。
     ///   5. 功能扩展：选关（StartLevel）+ 多关推进（过关解锁下一关，结算「下一关」）。
     ///      切关 / 重来 / 回菜单沿用「重载场景」：用静态标记告诉新场景「加载哪一关、直接进哪个状态」。
+    ///   6. 功能扩展（冰块机制）：地图 'B' 与玩家空格生成的冰墙都是 IceBlock 实体；规则判定在纯逻辑 IceRules，
+    ///      本类负责生成/销毁实体并同步 LevelGrid 的冰层（玩家移动、敌人 BFS 寻路自动把冰当障碍）。
     /// </summary>
     public sealed class LevelController : MonoBehaviour
     {
@@ -24,6 +26,7 @@ namespace BadIceCream
         private const float PlayerY = 0.56f;   // 胶囊半高：贴地
         private const float FruitY = 0.42f;
         private const float EnemyY = 0.42f;
+        private const float IceY = 0.35f;      // 冰块中心高度（半高 0.35 贴地）
 
         // 玩家与敌人的平面距离小于它就判抓到（0.6 格：刚好在双方身体开始重叠时，又不误伤相邻格 1.0 格）
         private const float CatchDistance = 0.6f;
@@ -59,7 +62,11 @@ namespace BadIceCream
         public int Score { get; private set; }
 
         private readonly List<Fruit> _fruits = new List<Fruit>();
+        // 功能扩展（冰块机制）：格子 → 冰块实体；与 LevelGrid 的冰层保持一致
+        private readonly Dictionary<Vector2Int, IceBlock> _iceBlocks = new Dictionary<Vector2Int, IceBlock>();
         private readonly GameStateMachine _fsm = new GameStateMachine();
+        private Transform _entitiesRoot;
+        private float _iceActionCooldownTimer;
         private GameEventBus _events;
         private SaveData _save;
         private Material _floorLightMat;
@@ -130,6 +137,8 @@ namespace BadIceCream
 
         private void Update()
         {
+            if (_iceActionCooldownTimer > 0f) _iceActionCooldownTimer -= Time.deltaTime;
+
             // 连续碰撞检查：玩家和敌人相向而行、在同一帧互换格子时，双方都会“到达对方原来的格子”，
             // 只比较格子编号会漏判（看起来就是互相穿过去）。这里每帧按平面距离再查一次，把这种情形补上。
             if (IsPlaying && Player != null && Enemies != null)
@@ -378,15 +387,11 @@ namespace BadIceCream
                         (col + row) % 2 == 0 ? _floorLightMat : _floorDarkMat);
                     tile.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
 
+                    // 功能扩展（冰块机制）：冰块改由 IceBlock 实体表示（可破坏、可生成），这里只建地板与不可破坏的墙
                     if (ch == LevelGrid.Wall)
                     {
                         CreatePrimitive(PrimitiveType.Cube, $"Wall_{col}_{row}", gridRoot,
                             center + new Vector3(0f, 0.5f, 0f), new Vector3(1f, 1f, 1f), _wallMat);
-                    }
-                    else if (ch == LevelGrid.Ice)
-                    {
-                        CreatePrimitive(PrimitiveType.Cube, $"IceBlock_{col}_{row}", gridRoot,
-                            center + new Vector3(0f, 0.35f, 0f), new Vector3(0.94f, 0.7f, 0.94f), _iceMat);
                     }
                 }
             }
@@ -396,6 +401,7 @@ namespace BadIceCream
         {
             var entitiesRoot = new GameObject("Entities").transform;
             entitiesRoot.SetParent(transform, false);
+            _entitiesRoot = entitiesRoot;
 
             // 实体 1：玩家
             var playerGo = CreatePrimitive(PrimitiveType.Capsule, "Player", entitiesRoot,
@@ -425,7 +431,88 @@ namespace BadIceCream
                 enemies.Add(enemy);
             }
             Enemies = enemies.ToArray();
+
+            // 实体 4：冰块（地图里的 'B' 也生成实体，可被空格破坏；玩家造的冰墙走同一个生成入口）
+            var initialIce = new List<Vector2Int>(Grid.IceCells);
+            foreach (Vector2Int cell in initialIce) SpawnIceBlock(cell);
         }
+
+        // ---------- 冰块机制（功能扩展：空格破冰 / 造冰墙） ----------
+
+        /// <summary>空格键入口：面向方向破冰或造冰墙；带冷却与状态守卫。真正的规则判定在 UseIceAction。</summary>
+        public void OnIceActionInput()
+        {
+            if (!IsPlaying || Player == null || Player.IsMoving) return;
+            if (_iceActionCooldownTimer > 0f) return;
+
+            IceActionResult result = UseIceAction(Player.Cell, Player.Facing);
+            if (result.Type == IceActionType.None) return;
+            _iceActionCooldownTimer = config.iceActionCooldown;
+        }
+
+        /// <summary>
+        /// 执行一次冰技能（供输入与 PlayMode 测试直接调用，不带冷却）：
+        /// 规则由纯逻辑 IceRules.Resolve 决定；这里负责生成/销毁 IceBlock 并同步网格冰层。
+        /// </summary>
+        public IceActionResult UseIceAction(Vector2Int fromCell, Vector2Int facing)
+        {
+            if (!IsPlaying) return IceActionResult.Empty;
+
+            IceActionResult result = IceRules.Resolve(Grid, fromCell, facing, IsCellOccupiedByActor);
+            switch (result.Type)
+            {
+                case IceActionType.Break:
+                    if (!DestroyIceBlock(result.Target)) return IceActionResult.Empty;
+                    Debug.Log($"[Ice] 破坏冰块（{result.Target.x}, {result.Target.y}）");
+                    break;
+
+                case IceActionType.Build:
+                    foreach (Vector2Int cell in result.Cells) SpawnIceBlock(cell);
+                    Debug.Log($"[Ice] 生成冰墙 {result.Cells.Count} 格（从 ({result.Cells[0].x}, {result.Cells[0].y}) 起）");
+                    break;
+            }
+            return result;
+        }
+
+        /// <summary>某格是否被水果 / 敌人 / 玩家占据（造冰射线遇到它们要停，不能把角色冻进冰里）。</summary>
+        private bool IsCellOccupiedByActor(Vector2Int cell)
+        {
+            if (Player != null && Player.Cell == cell) return true;
+            for (int i = 0; i < _fruits.Count; i++)
+                if (_fruits[i] != null && _fruits[i].Cell == cell) return true;
+            if (Enemies != null)
+            {
+                foreach (EnemyAI enemy in Enemies)
+                    if (enemy != null && enemy.Cell == cell) return true;
+            }
+            return false;
+        }
+
+        private IceBlock SpawnIceBlock(Vector2Int cell)
+        {
+            var go = CreatePrimitive(PrimitiveType.Cube, $"IceBlock_{cell.x}_{cell.y}", _entitiesRoot,
+                Grid.CellToWorld(cell, IceY), new Vector3(0.94f, 0.7f, 0.94f), _iceMat);
+            var block = go.AddComponent<IceBlock>();
+            block.Init(cell);
+            Grid.SetIce(cell, true);
+            _iceBlocks[cell] = block;
+            return block;
+        }
+
+        private bool DestroyIceBlock(Vector2Int cell)
+        {
+            if (!Grid.IsIce(cell)) return false;
+            if (_iceBlocks.TryGetValue(cell, out IceBlock block))
+            {
+                _iceBlocks.Remove(cell);
+                if (block != null) Destroy(block.gameObject);
+            }
+            Grid.SetIce(cell, false);
+            return true;
+        }
+
+        /// <summary>当前冰块实体数量（供测试/调试核对网格冰层与实体是否一致）。</summary>
+        public int IceBlockCount => _iceBlocks.Count;
 
         // ---------- 玩法判定 ----------
 

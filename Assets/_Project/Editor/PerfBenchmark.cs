@@ -137,7 +137,7 @@ namespace BadIceCream.EditorTools
             sb.AppendLine();
             sb.AppendLine("- `GenerateReport`：一条批处理命令跑完所有关卡求解 + 写 Markdown 报告 + 生成 SVG 图表；改关卡 / 改 par 后复算一次约 7 秒（含 Unity 启动）");
             sb.AppendLine($"- 本次基准总耗时 {F(totalWatch.Elapsed.TotalMilliseconds, "0")} ms（不含 Unity 启动；含 {levelCount} 关 × {SolverRepeat} 次求解 + {PathRepeat} 次寻路 + 写报告）");
-            sb.AppendLine("- 对照手工方式：判定一关是否可解需手工枚举 (位置 × 2^水果数) 状态空间（321–1826 个状态），不可行；有了工具，『改配置 → 复算 → 看结论』成为 10 秒级动作");
+            sb.AppendLine("- 对照手工方式：判定一关是否可解需手工枚举 (位置 × 2^水果数) 状态空间（本报告 1 表的「搜索状态」列），不可行；有了工具，『改配置 → 复算 → 看结论』成为 10 秒级动作");
             sb.AppendLine();
 
             string root = Path.GetDirectoryName(Application.dataPath);

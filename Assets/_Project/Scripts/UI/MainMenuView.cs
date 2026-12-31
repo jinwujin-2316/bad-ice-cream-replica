@@ -19,8 +19,8 @@ namespace BadIceCream
 
             UiKit.CreateText("UI_Title", card.transform, "坏蛋冰淇淋 · 复刻", 78, TextAnchor.MiddleCenter, UiKit.TextPrimary,
                 new Vector2(0f, 180f), new Vector2(780f, 120f), true);
-            UiKit.CreateText("UI_Subtitle", card.transform, "WASD / 方向键 移动 · 收集全部水果 · 躲开敌人", 30, TextAnchor.MiddleCenter,
-                UiKit.TextSecondary, new Vector2(0f, 84f), new Vector2(780f, 50f));
+            UiKit.CreateText("UI_Subtitle", card.transform, "WASD / 方向键 移动 · 空格 造冰 / 破冰 · 收集全部水果 · 躲开敌人", 27, TextAnchor.MiddleCenter,
+                UiKit.TextSecondary, new Vector2(0f, 84f), new Vector2(820f, 50f));
 
             _bestScoreText = UiKit.CreateText("UI_BestScore", card.transform, "", 28, TextAnchor.MiddleCenter, UiKit.Accent,
                 new Vector2(0f, 26f), new Vector2(780f, 44f));

@@ -17,6 +17,19 @@ namespace BadIceCream
         /// <summary>当前所在格子（移动开始时就更新为目标格）。</summary>
         public Vector2Int Cell { get; private set; }
 
+        /// <summary>
+        /// 玩家当前面向（上一次移动/尝试移动的方向，默认朝下）。
+        /// 空格冰技能按 Facing 决定破哪块冰 / 往哪造冰墙：即使前面是墙走不动，Facing 也会更新为该方向，
+        /// 所以「对着冰块走过去被挡住 → 按空格」就能破掉它。
+        /// </summary>
+        public Vector2Int Facing { get; private set; } = new Vector2Int(0, 1);
+
+        /// <summary>设置面向（供输入与测试使用；零向量忽略）。</summary>
+        public void Face(Vector2Int dir)
+        {
+            if (dir != Vector2Int.zero) Facing = dir;
+        }
+
         /// <summary>失败/过关后由 LevelController 关掉。</summary>
         public bool InputEnabled { get; set; } = true;
 
@@ -55,6 +68,10 @@ namespace BadIceCream
 
             if (!InputEnabled || !_controller.IsPlaying) return;
 
+            // 空格：破冰 / 造冰墙（方向取 Facing；冷却与状态守卫在 LevelController 里）
+            if (Input.GetKeyDown(KeyCode.Space))
+                _controller.OnIceActionInput();
+
             TryStep(ReadDirection());
         }
 
@@ -66,6 +83,9 @@ namespace BadIceCream
         {
             if (_controller == null || _moving || !_controller.IsPlaying) return false;
             if (dir == Vector2Int.zero) return false;
+
+            // 先记面向：即使被墙/冰挡住走不动，面向也已经指向那个方向（按空格即可破面前那块冰）
+            Facing = dir;
 
             Vector2Int next = Cell + dir;
             if (!_controller.Grid.IsWalkable(next)) return false;

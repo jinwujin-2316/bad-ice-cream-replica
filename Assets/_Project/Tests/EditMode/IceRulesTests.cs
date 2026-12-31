@@ -1,0 +1,113 @@
+using System;
+using NUnit.Framework;
+using UnityEngine;
+
+namespace BadIceCream
+{
+    /// <summary>功能扩展：空格冰技能规则（造冰墙 / 破冰）的纯逻辑测试。</summary>
+    public class IceRulesTests
+    {
+        // 7×5 测试地图：内部全空，方便算射线
+        private static readonly string[] OpenMap =
+        {
+            "#######",
+            "#P....#",
+            "#.....#",
+            "#.....#",
+            "#######",
+        };
+
+        [Test]
+        public void Build_ExtendsToBoundaryWall()
+        {
+            var grid = new LevelGrid(OpenMap);
+
+            // 玩家在 (1,1)，面向右：应生成 (2,1)(3,1)(4,1)(5,1) 共 4 格，到右侧边界墙 (6,1) 前停止
+            IceActionResult r = IceRules.Resolve(grid, new Vector2Int(1, 1), new Vector2Int(1, 0));
+
+            Assert.AreEqual(IceActionType.Build, r.Type);
+            CollectionAssert.AreEqual(
+                new[] { new Vector2Int(2, 1), new Vector2Int(3, 1), new Vector2Int(4, 1), new Vector2Int(5, 1) },
+                r.Cells);
+        }
+
+        [Test]
+        public void Build_StopsBeforeExistingIce_WithoutOverwriting()
+        {
+            var grid = new LevelGrid(OpenMap);
+            grid.SetIce(new Vector2Int(4, 2), true);
+
+            // 玩家 (1,2) 面向右：到已有冰 (4,2) 前停止 → 只生成 (2,2)(3,2)
+            IceActionResult r = IceRules.Resolve(grid, new Vector2Int(1, 2), new Vector2Int(1, 0));
+
+            Assert.AreEqual(IceActionType.Build, r.Type);
+            CollectionAssert.AreEqual(new[] { new Vector2Int(2, 2), new Vector2Int(3, 2) }, r.Cells);
+        }
+
+        [Test]
+        public void Build_StopsBeforeActorOccupiedCell()
+        {
+            var grid = new LevelGrid(OpenMap);
+            var fruitCell = new Vector2Int(3, 3);
+            Func<Vector2Int, bool> occupied = c => c == fruitCell;
+
+            // 玩家 (1,3) 向右，水果在 (3,3)：只生成 (2,3)，不覆盖水果格
+            IceActionResult r = IceRules.Resolve(grid, new Vector2Int(1, 3), new Vector2Int(1, 0), occupied);
+
+            Assert.AreEqual(IceActionType.Build, r.Type);
+            CollectionAssert.AreEqual(new[] { new Vector2Int(2, 3) }, r.Cells);
+        }
+
+        [Test]
+        public void AdjacentIce_IsBroken_InsteadOfBuilding()
+        {
+            var grid = new LevelGrid(OpenMap);
+            grid.SetIce(new Vector2Int(2, 1), true);
+            grid.SetIce(new Vector2Int(3, 1), true);
+
+            // 玩家 (1,1) 面向右，紧贴的 (2,1) 是冰块 → 只破坏这一块（不连带后面的 (3,1)）
+            IceActionResult r = IceRules.Resolve(grid, new Vector2Int(1, 1), new Vector2Int(1, 0));
+
+            Assert.AreEqual(IceActionType.Break, r.Type);
+            Assert.AreEqual(new Vector2Int(2, 1), r.Target);
+            Assert.AreEqual(0, r.Cells.Count);
+        }
+
+        [Test]
+        public void FacingWall_OrOutOfBounds_DoesNothing()
+        {
+            var grid = new LevelGrid(OpenMap);
+
+            // 玩家 (1,1) 面向左：正前方 (0,1) 是边界墙
+            Assert.AreEqual(IceActionType.None, IceRules.Resolve(grid, new Vector2Int(1, 1), new Vector2Int(-1, 0)).Type);
+            // 玩家 (1,1) 面向上：正前方 (1,0) 是边界墙
+            Assert.AreEqual(IceActionType.None, IceRules.Resolve(grid, new Vector2Int(1, 1), new Vector2Int(0, -1)).Type);
+            // 零方向 / 空网格：安全返回 None
+            Assert.AreEqual(IceActionType.None, IceRules.Resolve(grid, new Vector2Int(1, 1), Vector2Int.zero).Type);
+            Assert.AreEqual(IceActionType.None, IceRules.Resolve(null, new Vector2Int(1, 1), new Vector2Int(1, 0)).Type);
+        }
+
+        [Test]
+        public void FrontOccupied_ByActor_DoesNothing()
+        {
+            var grid = new LevelGrid(OpenMap);
+            var enemyCell = new Vector2Int(2, 1);
+
+            IceActionResult r = IceRules.Resolve(grid, new Vector2Int(1, 1), new Vector2Int(1, 0), c => c == enemyCell);
+
+            Assert.AreEqual(IceActionType.None, r.Type);
+        }
+
+        [Test]
+        public void VerticalFacing_BuildsAlongColumn()
+        {
+            var grid = new LevelGrid(OpenMap);
+
+            // 玩家 (1,1) 面向下：生成 (1,2)(1,3)，到 (1,4) 边界墙停止
+            IceActionResult r = IceRules.Resolve(grid, new Vector2Int(1, 1), new Vector2Int(0, 1));
+
+            Assert.AreEqual(IceActionType.Build, r.Type);
+            CollectionAssert.AreEqual(new[] { new Vector2Int(1, 2), new Vector2Int(1, 3) }, r.Cells);
+        }
+    }
+}

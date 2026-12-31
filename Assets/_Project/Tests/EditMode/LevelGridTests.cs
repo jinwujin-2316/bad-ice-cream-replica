@@ -51,6 +51,36 @@ namespace BadIceCream.Tests
         }
 
         [Test]
+        public void RuntimeIceLayer_BlocksAndUnblocks()
+        {
+            var grid = new LevelGrid(Map);
+            var cell = new Vector2Int(1, 1); // 玩家出生点，初始可走
+
+            Assert.AreEqual(1, grid.IceCells.Count, "该测试地图有 1 块 'B'");
+            Assert.IsTrue(grid.IsIce(new Vector2Int(4, 3)), "地图里的 'B' 应初始化进运行时冰层");
+            Assert.IsTrue(grid.IsWalkable(cell));
+            Assert.IsFalse(grid.IsWall(cell));
+
+            grid.SetIce(cell, true);
+            Assert.IsTrue(grid.IsIce(cell));
+            Assert.IsFalse(grid.IsWalkable(cell), "运行时生成的冰块应阻挡通行");
+            Assert.AreEqual(2, grid.IceCells.Count);
+
+            grid.SetIce(cell, false);
+            Assert.IsFalse(grid.IsIce(cell));
+            Assert.IsTrue(grid.IsWalkable(cell), "破坏冰块后应恢复通行");
+
+            // 边界墙判断：'#' 与越界都算墙，冰格不算墙
+            Assert.IsTrue(grid.IsWall(new Vector2Int(0, 0)));
+            Assert.IsTrue(grid.IsWall(new Vector2Int(-1, 0)));
+            Assert.IsFalse(grid.IsWall(new Vector2Int(1, 1)));
+            grid.SetIce(cell, true);
+            Assert.IsFalse(grid.IsWall(cell), "冰格是障碍但不是墙");
+            grid.SetIce(new Vector2Int(-5, -5), true); // 越界应被忽略，不抛异常
+            Assert.IsFalse(grid.IsIce(new Vector2Int(-5, -5)));
+        }
+
+        [Test]
         public void CellToWorld_CornersAndCenter_AreSymmetric()
         {
             var grid = new LevelGrid(Map);

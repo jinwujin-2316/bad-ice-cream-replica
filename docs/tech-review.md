@@ -1,5 +1,7 @@
 # 技术复盘：关卡可解性验证闭环（L4）
 
+> 注：本文数据基于功能扩展前 **13×9 的四关版本**（L4.3 交付时快照）。之后关卡放大到 15×11 / 17×11 / 19×13 / 21×13 并加入冰块机制，最新求解与性能数据见 `README` 第 9 节与 `docs/reports/`（自动生成）。
+
 > 一页复盘：问题 → 方案 → 数据 → 收获。
 > 配套文件：`docs/reports/level-solvability.md`（自动报告）、`docs/reports/level-curve.svg`（图表）、`docs/reports/perf-benchmark.md`（性能基准）、`Assets/_Project/Scripts/Core/LevelSolver.cs`、`Assets/_Project/Editor/LevelSolverMenu.cs`、`Assets/_Project/Tests/PlayMode/SolverReplayTests.cs`
 

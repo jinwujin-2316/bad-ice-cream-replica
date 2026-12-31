@@ -45,7 +45,7 @@ namespace BadIceCream.EditorTools
             if (rows == null) return;
 
             var sb = new StringBuilder();
-            sb.AppendLine("[Solver] === 关卡可解性校验（模型：无敌人 · 冰砖不可通行；输出为理论下界） ===");
+            sb.AppendLine("[Solver] === 关卡可解性校验（模型：无敌人 · 不建模冰技能 · 冰砖按不可通行；输出为不使用冰技能时的最短步数） ===");
 
             int solvedCount = 0;
             foreach (Row row in rows)
@@ -157,8 +157,8 @@ namespace BadIceCream.EditorTools
             sb.AppendLine();
             sb.AppendLine("## 1. 口径（先看这里）");
             sb.AppendLine();
-            sb.AppendLine("- 可通行 = 地图内且不是 `#`、不是 `B`（当前版本冰砖不可破坏）");
-            sb.AppendLine("- **不建模敌人**：结果为**理论下界**；实际游玩为躲敌人只会走 ≥ 最少步数");
+            sb.AppendLine("- 可通行 = 地图内且不是 `#`、不是 `B`（求解器**不建模冰技能**：初始冰砖按不可通行障碍处理，玩家按空格破冰/造冰不在模型内）");
+            sb.AppendLine("- **不建模敌人**：结果是「不使用冰技能、无敌人」时的最短路线；有敌人时需要绕路/等待，实际步数只会更长");
             sb.AppendLine("- 状态上限 2,000,000；超限如实报「未能在上限内求解」，不把超限当不可解");
             sb.AppendLine("- 邻居顺序固定 上→下→左→右：同一张图永远得到同样的步数与路线（可复现）");
             sb.AppendLine("- 搜索状态数 = BFS 去重后的 (玩家位置, 剩余水果集合) 状态数；水果越多，状态空间按 2^水果数 增长");
@@ -199,7 +199,7 @@ namespace BadIceCream.EditorTools
             sb.AppendLine("## 4. 偏差与边界（为什么理论值 ≠ 玩家实际）");
             sb.AppendLine();
             sb.AppendLine("1. **敌人**：求解器不建模敌人。PlayMode 测试 `SolverReplayTests`（无敌人）沿最优路线回放，实测步数 = 理论步数、得分 = 满分 → 求解器模型与游戏移动/吃果规则一致；有敌人时玩家需要等待或绕路，实际步数只会更长");
-            sb.AppendLine("2. **破冰尚未实现**：`B` 当作墙处理；若加入破冰，状态需增加「已破冰集合」，状态空间会显著变大");
+            sb.AppendLine("2. **冰技能不在模型内**：游戏已支持空格破冰/造冰墙，但求解器把 `B` 当不可通行障碍——玩家可破冰走捷径或造冰封路，因此这里的步数应理解为「纯移动最优」的参考线，而非所有策略下的绝对下界；若要建模破冰，状态需增加「已破冰/已造冰集合」，状态空间会显著变大");
             sb.AppendLine("3. **par 是设计目标**（期望玩家大致步数）：理论最优 > par 说明目标不可行；最优远小于 par 说明目标偏松；两者接近才是合理容错");
             sb.AppendLine("4. **状态上限**：本报告的关卡状态数都远小于 200 万上限；上限机制是为后续更大关卡准备的保险丝");
             sb.AppendLine();

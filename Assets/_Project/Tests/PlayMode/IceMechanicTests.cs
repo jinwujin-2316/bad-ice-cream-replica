@@ -1,0 +1,173 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+
+namespace BadIceCream.Tests
+{
+    /// <summary>
+    /// 功能扩展（冰块机制）PlayMode 测试：真实加载 Boot 场景——
+    /// 地图初始 'B' 有可破坏的 IceBlock 实体；空格（输入入口）造冰墙到边界/障碍、贴紧冰块可破坏；
+    /// 冷却生效；非游玩状态按空格无效。
+    /// </summary>
+    public class IceMechanicTests
+    {
+        private string _savePath;
+
+        private static readonly Vector2Int[] Dirs =
+        {
+            new Vector2Int(0, -1),
+            new Vector2Int(0, 1),
+            new Vector2Int(-1, 0),
+            new Vector2Int(1, 0),
+        };
+
+        [UnitySetUp]
+        public IEnumerator SetUp()
+        {
+            Time.timeScale = 1f;
+            _savePath = Path.Combine(Path.GetTempPath(), "bic_ice_save_" + System.Guid.NewGuid().ToString("N") + ".json");
+            SaveService.OverridePath = _savePath;
+
+            SceneManager.LoadScene("Boot");
+            yield return null;
+            yield return null;
+
+            Assert.IsNotNull(LevelController.Instance, "Boot 场景应加载出 LevelController");
+        }
+
+        [UnityTearDown]
+        public IEnumerator TearDown()
+        {
+            Time.timeScale = 1f;
+            yield return null;
+            SaveService.OverridePath = null;
+            if (File.Exists(_savePath)) File.Delete(_savePath);
+            yield return null;
+        }
+
+        private static void EnterLevel(LevelController lc, int index)
+        {
+            lc.Events.Publish(new GameRequestEvent(GameRequestType.StartGame, "test"));
+            lc.Events.Publish(new GameRequestEvent(GameRequestType.StartLevel, "test", index));
+            Assert.AreEqual(GameState.Playing, lc.CurrentState, "应进入游玩");
+        }
+
+        private static bool IsOccupied(LevelController lc, Vector2Int cell)
+        {
+            if (lc.Player != null && lc.Player.Cell == cell) return true;
+            foreach (Vector2Int fruitCell in lc.Grid.FruitCells)
+                if (fruitCell == cell) return true;
+            foreach (EnemyAI enemy in lc.Enemies)
+                if (enemy != null && enemy.Cell == cell) return true;
+            return false;
+        }
+
+        private static Vector2Int FindBuildDirection(LevelController lc, out IceActionResult plan)
+        {
+            foreach (Vector2Int d in Dirs)
+            {
+                plan = IceRules.Resolve(lc.Grid, lc.Player.Cell, d, cell => IsOccupied(lc, cell));
+                if (plan.Type == IceActionType.Build && plan.Cells.Count > 0) return d;
+            }
+            plan = IceActionResult.Empty;
+            return Vector2Int.zero;
+        }
+
+        [UnityTest]
+        public IEnumerator InitialMapIce_HasBreakableEntities_MatchingGrid()
+        {
+            var lc = LevelController.Instance;
+            var iceCells = new List<Vector2Int>(lc.Grid.IceCells);
+            Assert.GreaterOrEqual(iceCells.Count, 1, "LV_01 应含初始冰块 'B'");
+            Assert.AreEqual(iceCells.Count, lc.IceBlockCount, "网格冰层与冰块实体数量应一致");
+
+            foreach (Vector2Int cell in iceCells)
+                Assert.IsFalse(lc.Grid.IsWalkable(cell), $"{cell} 有冰块时不可通行");
+
+            var blocks = UnityEngine.Object.FindObjectsByType<IceBlock>(FindObjectsSortMode.None);
+            Assert.AreEqual(iceCells.Count, blocks.Length, "每块初始冰都应有 IceBlock 实体");
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator BuildWall_ExtendsToBoundaryOrIce_ThenBreakAdjacentBlock()
+        {
+            var lc = LevelController.Instance;
+            EnterLevel(lc, 0);
+
+            Vector2Int dir = FindBuildDirection(lc, out IceActionResult plan);
+            Assert.AreNotEqual(Vector2Int.zero, dir, "LV_01 玩家周围应至少有一个方向能造冰");
+
+            int before = lc.IceBlockCount;
+            lc.Player.Face(dir);
+
+            IceActionResult built = lc.UseIceAction(lc.Player.Cell, dir);
+
+            Assert.AreEqual(IceActionType.Build, built.Type);
+            CollectionAssert.AreEqual(plan.Cells, built.Cells, "实际生成的格子应与规则判定一致");
+            Assert.AreEqual(before + built.Cells.Count, lc.IceBlockCount);
+
+            foreach (Vector2Int cell in built.Cells)
+            {
+                Assert.IsTrue(lc.Grid.IsIce(cell), $"{cell} 应生成冰块");
+                Assert.IsFalse(lc.Grid.IsWalkable(cell), $"{cell} 生成冰后应不可通行");
+            }
+
+            var blocks = UnityEngine.Object.FindObjectsByType<IceBlock>(FindObjectsSortMode.None);
+            Assert.AreEqual(lc.IceBlockCount, blocks.Length, "每格冰墙都应有 IceBlock 实体");
+
+            // 玩家现在走不进正前方格子（同时会把面向更新为该方向）
+            Vector2Int front = lc.Player.Cell + dir;
+            Assert.IsFalse(lc.Player.TryStep(dir), "生成的冰墙应挡住玩家移动");
+            Assert.AreEqual(dir, lc.Player.Facing, "尝试移动应更新面向");
+
+            // 再按一次：贴紧的冰块被破坏（只破坏这一块）
+            IceActionResult broken = lc.UseIceAction(lc.Player.Cell, lc.Player.Facing);
+            Assert.AreEqual(IceActionType.Break, broken.Type);
+            Assert.AreEqual(front, broken.Target);
+            Assert.IsFalse(lc.Grid.IsIce(front), "贴紧的冰块应被破坏");
+            Assert.AreEqual(before + built.Cells.Count - 1, lc.IceBlockCount);
+            Assert.IsTrue(lc.Grid.IsWalkable(front), "破坏后该格恢复可通行");
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator SpaceInput_HasCooldown_AndRespectsState()
+        {
+            var lc = LevelController.Instance;
+
+            // 主菜单 / 选关界面：空格入口无效
+            int initialCount = lc.IceBlockCount;
+            lc.Player.Face(new Vector2Int(1, 0));
+            lc.OnIceActionInput();
+            Assert.AreEqual(initialCount, lc.IceBlockCount, "主菜单按空格不应生成冰");
+            lc.Events.Publish(new GameRequestEvent(GameRequestType.StartGame, "test"));
+            lc.OnIceActionInput();
+            Assert.AreEqual(initialCount, lc.IceBlockCount, "选关界面按空格不应生成冰");
+
+            lc.Events.Publish(new GameRequestEvent(GameRequestType.StartLevel, "test", 0));
+            Assert.AreEqual(GameState.Playing, lc.CurrentState);
+
+            Vector2Int dir = FindBuildDirection(lc, out IceActionResult plan);
+            Assert.AreNotEqual(Vector2Int.zero, dir, "应存在可造冰方向");
+            lc.Player.Face(dir);
+            int before = lc.IceBlockCount;
+
+            lc.OnIceActionInput();
+            Assert.AreEqual(before + plan.Cells.Count, lc.IceBlockCount, "第一次按空格应生成冰墙");
+
+            // 冷却内再按：不生效（否则会把刚造的第一块冰又破掉）
+            lc.OnIceActionInput();
+            Assert.AreEqual(before + plan.Cells.Count, lc.IceBlockCount, "冷却期间连按空格不应连续触发");
+
+            yield return new WaitForSeconds(lc.Config.iceActionCooldown + 0.12f);
+
+            lc.OnIceActionInput();
+            Assert.AreEqual(before + plan.Cells.Count - 1, lc.IceBlockCount, "冷却结束后再按应破坏贴紧的冰块");
+        }
+    }
+}

@@ -7,6 +7,8 @@ namespace BadIceCream
     /// 纯数据的网格地图：解析字符地图、坐标换算、可通行判断。
     /// 坐标约定：格子 (col,row)，col 向右增大，row 向下增大（row 越小越靠屏幕上方）。
     /// 世界坐标：棋盘中心在原点，1 格 = 1 个单位，棋盘铺在 XZ 水平面上。
+    /// 功能扩展（冰块机制）：地图里的 'B' 不再当永久墙，而是作为「可破坏/可生成的冰层」——
+    /// 运行时用 SetIce 增删冰块，IsWalkable 会自动把冰格视为不可通行（玩家、敌人、寻路共用）。
     /// </summary>
     public sealed class LevelGrid
     {
@@ -23,6 +25,7 @@ namespace BadIceCream
         public List<Vector2Int> EnemyStarts { get; } = new List<Vector2Int>();
 
         private readonly char[,] _cells;
+        private readonly HashSet<Vector2Int> _ice = new HashSet<Vector2Int>();
 
         public LevelGrid(string[] rows)
         {
@@ -48,6 +51,7 @@ namespace BadIceCream
                         case Player: PlayerStart = cell; break;
                         case Fruit: FruitCells.Add(cell); break;
                         case Enemy: EnemyStarts.Add(cell); break;
+                        case Ice: _ice.Add(cell); break;
                     }
                 }
             }
@@ -57,8 +61,25 @@ namespace BadIceCream
 
         public char Get(Vector2Int cell) => InBounds(cell) ? _cells[cell.x, cell.y] : Wall;
 
-        /// <summary>墙、冰块、越界都不可通行；水果格和出生点格可通行。</summary>
-        public bool IsWalkable(Vector2Int cell) => InBounds(cell) && Get(cell) != Wall && Get(cell) != Ice;
+        /// <summary>地图初始冰块（'B'）以及运行时生成的冰块：不直接暴露集合，避免外部改坏内部状态。</summary>
+        public IReadOnlyCollection<Vector2Int> IceCells => _ice;
+
+        /// <summary>当前所有冰块所在格（地图初始 'B' + 玩家生成的冰墙）。</summary>
+        public bool IsIce(Vector2Int cell) => _ice.Contains(cell);
+
+        /// <summary>墙或越界（射线/造冰遇到它停止）。</summary>
+        public bool IsWall(Vector2Int cell) => !InBounds(cell) || Get(cell) == Wall;
+
+        /// <summary>运行时增删冰块（例如玩家空格造冰/破冰）。越界格忽略。</summary>
+        public void SetIce(Vector2Int cell, bool present)
+        {
+            if (!InBounds(cell)) return;
+            if (present) _ice.Add(cell);
+            else _ice.Remove(cell);
+        }
+
+        /// <summary>墙、冰块（含运行时生成的）、越界都不可通行；水果格和出生点格可通行。</summary>
+        public bool IsWalkable(Vector2Int cell) => InBounds(cell) && Get(cell) != Wall && !IsIce(cell);
 
         /// <summary>格子中心的世界坐标；y 传 0 表示贴地。</summary>
         public Vector3 CellToWorld(Vector2Int cell, float y = 0f)

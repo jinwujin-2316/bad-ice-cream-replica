@@ -21,6 +21,10 @@ namespace BadIceCream
         [Tooltip("敌人走一格用时（秒），必须 ≤ enemyStepInterval")]
         [Min(0.01f)] public float enemyMoveDuration = 0.22f;
 
+        [Header("冰技能（空格：破冰 / 造冰墙）")]
+        [Tooltip("两次破冰/造冰之间的最短间隔（秒），防止按住空格连续触发")]
+        [Min(0f)] public float iceActionCooldown = 0.2f;
+
         [Header("得分")]
         [Tooltip("吃到 1 个水果的得分")]
         [Min(0)] public int scorePerFruit = 100;
