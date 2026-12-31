@@ -673,3 +673,29 @@
 - `docs/tech-review.md` 一页技术复盘（问题 → 方案 → 数据 → 收获）
 - 第二佐证：Profiler 实测敌人 BFS 帧耗时 / 求解器耗时
 - 3 层追问：为什么 BFS 不用 A*？状态上限怎么定、超限为何不算不可解？加敌人/破冰后怎么重算、为什么无敌人结果仍是有意义的？
+
+---
+
+## 2026-12-31 · [L4.3 待运行验证] 深挖：一页技术复盘 + 性能基准（第二佐证）+ 3 层追问速答
+
+**提交**：`feat: L4.3 技术复盘 + 性能基准（GridPathfinder 抽出 / PerfBenchmark）+ 3 层追问`
+
+### 做了什么
+- **抽出 `Core/GridPathfinder.cs`**：把 `EnemyAI.FindNextStep` 的 BFS 挪成公共纯函数（敌人追击、性能基准、单测共用）；`EnemyAI` 改为调用它；行为不变（PlayMode 流程测试仍全过）
+- **新增 `Tests/EditMode/GridPathfinderTests.cs`**（5 例）：走廊直走、横墙绕行、不可达 null、同格/墙体/空网格 null、真实关卡（LV_01）第一步让曼哈顿距离严格减小
+- **新增 `Editor/PerfBenchmark.cs`**（菜单 `Tools > Bad Ice-Cream > 性能基准`；批处理 `BadIceCream.EditorTools.PerfBenchmark.RunBenchmark`）→ 写 `docs/reports/perf-benchmark.md`：
+  - 求解器：每关预热 3 次后连跑 200 次（Stopwatch 计时）：LV_01 0.04–0.16 ms｜LV_02 0.06 ms｜LV_03 0.16–0.36 ms｜LV_04 0.19–0.33 ms；**4 关合计每轮 ≈ 0.66–0.70 ms**；偶发最大值 4–9 ms（GC/调度抖动，报告保留 min/max 透明呈现）
+  - 敌人寻路：LV_01 敌→玩家连跑 5000 次：**平均 16–19 µs/次**，占 450 ms 步进间隔 **0.004%** → **数据否决「玩家 BFS 距离场」优化**（原计划写进 README 取舍表，现改为「当前不需要，记录为后续优化项」）
+  - 坑：`GC.GetAllocatedBytesForCurrentThread` 在批处理运行时返回 0，分配字节采集不到 → 不列入指标，并在报告里注明「需精确 GC 数据应在 Player 用 Profiler 的 GC Alloc 列看」，不编数字
+- **写 `docs/tech-review.md`**（一页技术复盘）：问题（3 个翻车）→ 方案（模型/口径/工具链/回放/性能）→ 数据（4 关终表 + 两轮调整 + 回放 26=26 + 性能）→ 收获 5 条（步数≠难度、先定口径、工具化调参、数据否决优化、局限）→ **面试 3 层追问速答**（为什么 BFS 不用 A*、状态上限与「超限≠不可解」及偏差来源、加破冰/敌人后怎么重算与无敌人下界的意义）
+- README：L4.2 标记达标、L4.3 行/定级记录/§7（82 测试、GridPathfinderTests 行）/§9 复盘与佐证链接/当前实际情况；顺便清掉进度表里重复的 L4.1/L4.2 行
+
+### 验证
+- [x] Roslyn 编译 0 error
+- [x] EditMode **75/75**、PlayMode **7/7**（合计 **82**），批处理实测
+- [x] `RunBenchmark` 成功写出 `docs/reports/perf-benchmark.md`
+- [ ] 待用户：过目 `docs/tech-review.md`；试答 3 层追问；Test Runner 跑一遍应 82 绿
+
+### 状态
+- L4.3 确认后即 **L4 全部达标（L4.3 · 单项目天花板）**；L5 属产品/影响力级，非实习阶段目标
+- 剩余可做（可选）：破冰机制、多关卡推进/选关、命数系统、TMP 字体、新录 60 秒视频（4 关版）

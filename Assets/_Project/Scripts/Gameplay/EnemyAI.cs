@@ -1,24 +1,15 @@
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace BadIceCream
 {
     /// <summary>
-    /// 敌人实体：每隔 _controller.Config.enemyStepInterval 秒，用 BFS 找到朝玩家的最短路并走一格。
+    /// 敌人实体：每隔 _controller.Config.enemyStepInterval 秒，用 BFS（GridPathfinder）找到朝玩家的最短路并走一格。
     /// 不依赖物理碰撞，和玩家一样按格子走；到达后通知 LevelController 判定是否抓到玩家。
     /// </summary>
     public sealed class EnemyAI : MonoBehaviour
     {
         /// <summary>当前所在格子（开始移动时就更新为目标格）。</summary>
         public Vector2Int Cell { get; private set; }
-
-        private static readonly Vector2Int[] Dirs =
-        {
-            new Vector2Int(0, -1),
-            new Vector2Int(0, 1),
-            new Vector2Int(-1, 0),
-            new Vector2Int(1, 0),
-        };
 
         private LevelController _controller;
         private bool _moving;
@@ -63,7 +54,7 @@ namespace BadIceCream
             PlayerController player = _controller.Player;
             if (player == null) return;
 
-            Vector2Int? next = FindNextStep(Cell, player.Cell);
+            Vector2Int? next = GridPathfinder.FindNextStep(_controller.Grid, Cell, player.Cell);
             if (next == null) return;
 
             Cell = next.Value;
@@ -71,40 +62,6 @@ namespace BadIceCream
             _to = _controller.Grid.CellToWorld(Cell, _from.y);
             _elapsed = 0f;
             _moving = true;
-        }
-
-        /// <summary>BFS 求最短路，返回从 from 出发的第一步；不可达返回 null。</summary>
-        private Vector2Int? FindNextStep(Vector2Int from, Vector2Int to)
-        {
-            if (from == to) return null;
-
-            LevelGrid grid = _controller.Grid;
-            var cameFrom = new Dictionary<Vector2Int, Vector2Int>();
-            var queue = new Queue<Vector2Int>();
-            queue.Enqueue(from);
-            cameFrom[from] = from;
-
-            while (queue.Count > 0)
-            {
-                Vector2Int cur = queue.Dequeue();
-                if (cur == to)
-                {
-                    // 从终点沿 cameFrom 回溯到起点的第一步
-                    Vector2Int step = cur;
-                    while (cameFrom[step] != from) step = cameFrom[step];
-                    return step;
-                }
-
-                foreach (Vector2Int d in Dirs)
-                {
-                    Vector2Int nb = cur + d;
-                    if (!grid.IsWalkable(nb) || cameFrom.ContainsKey(nb)) continue;
-                    cameFrom[nb] = cur;
-                    queue.Enqueue(nb);
-                }
-            }
-
-            return null;
         }
     }
 }
