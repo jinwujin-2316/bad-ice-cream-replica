@@ -3,11 +3,10 @@ using UnityEngine;
 namespace BadIceCream
 {
     /// <summary>
-    /// 水果实体（功能扩展 v6：配置驱动 + 可自主移动）：
+    /// 水果实体（功能扩展 v6：配置驱动 + 可自主移动；v7：逻辑改由固定 tick 推进）：
     ///   · 行为来自 SO_FruitConfig：Static 原地不动；Roam 每隔 moveInterval 秒（例如 1 秒=1 格）
     ///     按 FruitRules 随机向 上/下/左/右 试一个可走方向移动一格（墙/冰/其它水果/敌人会挡路，被围住就原地等）；
-    ///   · 移动是一格补间过去（moveDuration），起点即更新 Cell，到达后通知 LevelController（若踩到玩家则被吃掉）；
-    ///   · 保留旋转 + 上下浮动表现；暂停/非游玩状态冻结移动。
+    ///   · AdvanceTick 由 LevelController 每个逻辑 tick 调用（计时、移动完成通知）；Update 只做旋转/浮动/位置插值表现。
     /// </summary>
     public sealed class Fruit : MonoBehaviour
     {
@@ -49,37 +48,47 @@ namespace BadIceCream
             _baseY = transform.position.y;
             _phase = cell.x * 0.7f + cell.y * 0.5f;
             _timer = 0f;
+            _moving = false;
+            _elapsed = 0f;
         }
 
-        private void Update()
+        /// <summary>每个逻辑 tick 由 LevelController 调用一次：推进随机移动计时与补间进度。</summary>
+        public void AdvanceTick(float dt)
         {
-            transform.Rotate(0f, 90f * Time.deltaTime, 0f, Space.World);
-            bool playing = _controller == null || _controller.IsPlaying;
-
             if (_moving)
             {
-                if (!playing) return;
-                _elapsed += Time.deltaTime;
-                float t = Mathf.Clamp01(_elapsed / MoveDuration);
-                transform.position = Vector3.Lerp(_from, _to, t);
-                if (t >= 1f)
-                {
-                    _moving = false;
-                    if (_controller != null) _controller.OnFruitEnteredCell(Cell, this);
-                }
+                _elapsed += dt;
+                if (_elapsed < MoveDuration) return;
+
+                _elapsed = MoveDuration;
+                _moving = false;
+                transform.position = _to;
+                if (_controller != null) _controller.OnFruitEnteredCell(Cell, this);
                 return;
             }
 
-            if (playing && IsRoaming)
+            if (_controller == null || !IsRoaming) return;
+
+            _timer += dt;
+            float interval = MoveInterval;
+            if (interval > 0f && _timer >= interval)
             {
-                _timer += Time.deltaTime;
-                float interval = MoveInterval;
-                if (interval > 0f && _timer >= interval)
-                {
-                    _timer -= interval;
-                    TryMoveRandom();
-                    if (_moving) return;
-                }
+                _timer -= interval;
+                TryMoveRandom();
+            }
+        }
+
+        /// <summary>表现层（渲染帧）：旋转、上下浮动、移动中的位置插值。只读逻辑状态。</summary>
+        private void Update()
+        {
+            transform.Rotate(0f, 90f * Time.deltaTime, 0f, Space.World);
+
+            if (_moving)
+            {
+                float duration = MoveDuration;
+                float t = duration > 0f ? Mathf.Clamp01(_elapsed / duration) : 1f;
+                transform.position = Vector3.Lerp(_from, _to, t);
+                return;
             }
 
             Vector3 p = transform.position;

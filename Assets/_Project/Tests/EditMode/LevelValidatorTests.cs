@@ -409,5 +409,72 @@ namespace BadIceCream.Tests
             _level.fruitSpawns = new[] { new FruitSpawn { fruit = _fruit, x = 3, y = 1 } };
             AssertHasError(LevelValidator.Validate(_config), "fruitSpawns[0] 坐标（x=3, y=1）与 enemySpawns 重叠");
         }
+
+        [Test]
+        public void SecondPlayerSpawn_Q_Passes()
+        {
+            _level.grid = new[]
+            {
+                "#######",
+                "#PQ..F#",
+                "#.....#",
+                "#....E#",
+                "#######",
+            };
+            Assert.IsEmpty(LevelValidator.Validate(_config), "Q 是合法的第二玩家出生点，最多 1 个");
+        }
+
+        [Test]
+        public void DuplicateSecondPlayerSpawn_Reports()
+        {
+            _level.grid = new[]
+            {
+                "#######",
+                "#PQ.QF#",
+                "#.....#",
+                "#....E#",
+                "#######",
+            };
+            AssertHasError(LevelValidator.Validate(_config), "第二玩家出生点 Q 最多 1 个");
+        }
+
+        [Test]
+        public void PlayerKeyMaps_EmptyOrNullEntry_Reports()
+        {
+            _config.playerKeyMaps = new PlayerKeyMap[0];
+            AssertHasError(LevelValidator.Validate(_config), "playerKeyMaps 为空");
+
+            _config.playerKeyMaps = new PlayerKeyMap[] { null };
+            AssertHasError(LevelValidator.Validate(_config), "playerKeyMaps[0] 是空引用");
+        }
+
+        [Test]
+        public void PlayerKeyMap_SameKeyTwiceWithinOnePlayer_Reports()
+        {
+            PlayerKeyMap p1 = PlayerKeyMap.CreateDefault(0);
+            p1.down = KeyCode.W; // 与 up 冲突
+            _config.playerKeyMaps = new[] { p1 };
+            AssertHasError(LevelValidator.Validate(_config), "键位 down 与 up 绑定同一按键 W");
+        }
+
+        [Test]
+        public void PlayerKeyMaps_SameKeyAcrossPlayers_Reports()
+        {
+            PlayerKeyMap p1 = PlayerKeyMap.CreateDefault(0);
+            PlayerKeyMap p2 = PlayerKeyMap.CreateDefault(1);
+            p2.ice = KeyCode.Space; // 与 P1 的冰键冲突
+            _config.playerKeyMaps = new[] { p1, p2 };
+            AssertHasError(LevelValidator.Validate(_config), "键位冲突：按键 Space 同时被 P1.ice 与 P2.ice 占用");
+        }
+
+        [Test]
+        public void PlayerKeyMap_NoneKey_Reports()
+        {
+            PlayerKeyMap p1 = PlayerKeyMap.CreateDefault(0);
+            p1.up = KeyCode.None;
+            _config.playerKeyMaps = new[] { p1 };
+            AssertHasError(LevelValidator.Validate(_config), "键位 up 未绑定按键（KeyCode.None）");
+        }
+
     }
 }

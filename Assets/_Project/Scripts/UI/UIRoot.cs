@@ -37,7 +37,8 @@ namespace BadIceCream
 
             MainMenu = new MainMenuView();
             MainMenu.Build(canvas.transform,
-                () => Request(GameRequestType.StartGame, "主菜单/开始游戏"),
+                playerCount => Request(GameRequestType.StartGame,
+                    playerCount >= 2 ? "主菜单/双人同屏" : "主菜单/单人游戏", -1, playerCount),
                 () => Request(GameRequestType.Quit, "主菜单/退出游戏"));
 
             LevelSelect = new LevelSelectView();
@@ -100,6 +101,11 @@ namespace BadIceCream
             _events.Publish(new GameRequestEvent(type, source, levelIndex));
         }
 
+        private void Request(GameRequestType type, string source, int levelIndex, int playerCount)
+        {
+            _events.Publish(new GameRequestEvent(type, source, levelIndex, playerCount));
+        }
+
         // ---------- 事件处理 ----------
 
         private void OnStateChanged(GameStateChangedEvent e)
@@ -157,7 +163,7 @@ namespace BadIceCream
 
         private void OnLevelStarted(LevelStartedEvent e)
         {
-            Hud.SetLevel(e.DisplayName, e.LevelIndex, e.LevelCount);
+            Hud.SetLevel(e.DisplayName, e.LevelIndex, e.LevelCount, e.PlayerCount);
         }
 
         private void OnLevelProgress(LevelProgressEvent e)

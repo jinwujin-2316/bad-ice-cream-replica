@@ -308,5 +308,75 @@ namespace BadIceCream.Tests
             Assert.IsInstanceOf<SentryBrain>(EnemyBrainFactory.Create(MakeConfig(EnemyBehavior.Sentry)));
             Assert.IsInstanceOf<PatrollerBrain>(EnemyBrainFactory.Create(null), "缺配置时退化为纯巡逻，不崩溃");
         }
+
+        // ---------- 多玩家目标（功能扩展 v7） ----------
+
+        [Test]
+        public void RangeChaser_TwoPlayers_ChasesNearestOne()
+        {
+            var grid = new LevelGrid(OpenMap);
+            var cfg = MakeConfig(EnemyBehavior.RangeChaser, aggroRange: 2);
+            var brain = new ChaserBrain(cfg);
+            var cell = new Vector2Int(4, 4);
+            var p1 = new Vector2Int(1, 1); // 曼哈顿距离 6，范围外
+            var p2 = new Vector2Int(4, 2); // 曼哈顿距离 2，范围内且最近
+
+            var ctx = new EnemyBrainContext(grid, cell, new[] { p1, p2 }, cfg);
+            Vector2Int? next = brain.Decide(ctx);
+
+            Assert.AreEqual(new Vector2Int(4, 3), next, "应追最近的 P2（向上走一格）");
+            Assert.AreEqual("追击中", brain.StateLabel);
+        }
+
+        [Test]
+        public void RangeChaser_TwoPlayers_NearestOutOfRange_Patrols()
+        {
+            var grid = new LevelGrid(OpenMap);
+            var cfg = MakeConfig(EnemyBehavior.RangeChaser, aggroRange: 1);
+            var brain = new ChaserBrain(cfg);
+            var cell = new Vector2Int(4, 4);
+            var p1 = new Vector2Int(1, 1); // 距离 6
+            var p2 = new Vector2Int(4, 2); // 距离 2：最近但仍超出 aggroRange=1
+
+            var ctx = new EnemyBrainContext(grid, cell, new[] { p1, p2 }, cfg);
+            brain.Decide(ctx);
+
+            Assert.IsTrue(brain.StateLabel.Contains("巡逻"), $"最近玩家不在范围内时应巡逻，实际：{brain.StateLabel}");
+            Assert.IsFalse(brain.StateLabel.Contains("追击"));
+        }
+
+        [Test]
+        public void Sentry_TwoPlayers_ChargesTheVisibleOne()
+        {
+            var grid = new LevelGrid(OpenMap);
+            var cfg = MakeConfig(EnemyBehavior.Sentry, viewRange: 5, chargeCells: 2, chargeStepDuration: 0.08f, chargeCooldown: 2.5f);
+            var brain = new SentryBrain(cfg);
+            var cell = new Vector2Int(4, 4);
+            var p1 = new Vector2Int(1, 1); // 斜向：不同行不同列，看不见
+            var p2 = new Vector2Int(7, 4); // 同一行、距离 3 ≤ 5、无遮挡：看得见
+
+            var ctx = new EnemyBrainContext(grid, cell, new[] { p1, p2 }, cfg);
+            Vector2Int? next = brain.Decide(ctx);
+
+            Assert.AreEqual(new Vector2Int(5, 4), next, "应向看得见的 P2（右侧）冲锋");
+            Assert.IsTrue(brain.StateLabel.Contains("冲锋"), $"应进入冲锋状态，实际：{brain.StateLabel}");
+        }
+
+        [Test]
+        public void Sentry_TwoVisiblePlayers_ChargesNearestOne()
+        {
+            var grid = new LevelGrid(OpenMap);
+            var cfg = MakeConfig(EnemyBehavior.Sentry, viewRange: 5, chargeCells: 2, chargeStepDuration: 0.08f, chargeCooldown: 2.5f);
+            var brain = new SentryBrain(cfg);
+            var cell = new Vector2Int(4, 4);
+            var p1 = new Vector2Int(4, 1); // 上方，距离 3
+            var p2 = new Vector2Int(4, 5); // 下方，距离 1（更近）
+
+            var ctx = new EnemyBrainContext(grid, cell, new[] { p1, p2 }, cfg);
+            Vector2Int? next = brain.Decide(ctx);
+
+            Assert.AreEqual(new Vector2Int(4, 5), next, "两个都看得见时应冲最近的 P2（向下）");
+        }
+
     }
 }

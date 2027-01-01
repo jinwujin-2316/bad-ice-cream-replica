@@ -16,16 +16,29 @@ namespace BadIceCream
         public const char Ice = 'B';
         public const char Fruit = 'F';
         public const char Player = 'P';
+        /// <summary>功能扩展 v7：第二玩家出生点（本地同屏双人 / 将来联机的 2 号槽位；每关最多 1 个）。</summary>
+        public const char Player2 = 'Q';
         public const char Enemy = 'E';
 
         public int Width { get; private set; }
         public int Height { get; private set; }
         public Vector2Int PlayerStart { get; private set; }
+
+        /// <summary>功能扩展 v7：本关是否配了第二玩家出生点 'Q'。</summary>
+        public bool HasSecondPlayerStart { get; private set; }
+
+        /// <summary>第二玩家出生点（仅 HasSecondPlayerStart 为 true 时有效）。</summary>
+        public Vector2Int SecondPlayerStart { get; private set; }
+
+        /// <summary>全部玩家出生点（按玩家槽位顺序：P 在前、Q 在后）；1 人关只有 1 个。</summary>
+        public IReadOnlyList<Vector2Int> PlayerStarts => _playerStarts;
+
         public List<Vector2Int> FruitCells { get; } = new List<Vector2Int>();
         public List<Vector2Int> EnemyStarts { get; } = new List<Vector2Int>();
 
         private readonly char[,] _cells;
         private readonly HashSet<Vector2Int> _ice = new HashSet<Vector2Int>();
+        private readonly List<Vector2Int> _playerStarts = new List<Vector2Int>();
 
         public LevelGrid(string[] rows)
         {
@@ -35,6 +48,7 @@ namespace BadIceCream
             Height = rows.Length;
             Width = rows[0].Length;
             _cells = new char[Width, Height];
+            bool hasPlayer = false;
 
             for (int row = 0; row < Height; row++)
             {
@@ -48,13 +62,18 @@ namespace BadIceCream
                     var cell = new Vector2Int(col, row);
                     switch (ch)
                     {
-                        case Player: PlayerStart = cell; break;
+                        case Player: PlayerStart = cell; hasPlayer = true; break;
+                        case Player2: HasSecondPlayerStart = true; SecondPlayerStart = cell; break;
                         case Fruit: FruitCells.Add(cell); break;
                         case Enemy: EnemyStarts.Add(cell); break;
                         case Ice: _ice.Add(cell); break;
                     }
                 }
             }
+
+            // 玩家槽位顺序固定：P = 槽位 0，Q = 槽位 1（与地图里字符出现顺序无关）
+            if (hasPlayer) _playerStarts.Add(PlayerStart);
+            if (HasSecondPlayerStart) _playerStarts.Add(SecondPlayerStart);
         }
 
         public bool InBounds(Vector2Int cell) => cell.x >= 0 && cell.x < Width && cell.y >= 0 && cell.y < Height;

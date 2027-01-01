@@ -1041,3 +1041,143 @@
   3. 走到移动水果所在格（或在它走到你身上时）能正常吃掉，剩余水果数/得分照常；吃完全部水果过关
   4. 改 `Assets/_Project/Config/FR_Moving.asset` 的 `moveInterval`（如改 0.5 更快 / 2 更慢）或把某关 `fruitSpawns` 里它的 `x/y` 换位置 → Play 生效；故意把 `defaultFruit` 置空或 `fruitSpawns` 放到非空格 → 出现「配置校验失败」面板
   5. 原流程回归：三种敌人（哨兵四向冲锋/冷却/同向巡逻）、空格造/破冰与逐格 0.1s 动画、选关/过关/暂停/重来正常，Console 无红色报错
+
+
+---
+
+## 2027-01-01 · [功能扩展 v7 · 步骤 1/3] 逻辑固定 tick + 输入命令抽象（原理详解）
+
+**这一条只讲第一层：把「按键」和「规则」拆开，把「时间」从渲染帧里拿出来。** 玩家槽位、双人、敌人多目标在步骤 2/3、3/3 分开写。
+
+**提交**：`feat: 功能扩展 v7——输入命令化 + 固定 tick + 本地同屏双人（玩家槽位/键位表/敌人多目标）`（三步同一个提交）
+
+### 为什么必须做这一步（旧代码哪里错了）
+- 旧 `PlayerController.Update()` 直接 `Input.GetKey(WASD/方向键)` + `Input.GetKeyDown(Space)`，移动用 `Time.deltaTime` 推进；
+- 问题 1：**规则和渲染帧率绑死**——60Hz 与 144Hz 机器上补间/计时的采样点不同，以后回放、帧同步、服务器对账都对不上；
+- 问题 2：**读设备写在角色类里**——`PlayerController` 只知道「键盘」，没法区分「这按键属于 P1 还是 P2」，也没法把「玩家 2 的输入」换成来自网络的数据包；
+- 问题 3：冰键的「按下」用 `GetKeyDown` 的帧语义；一帧跑多个逻辑 tick 时不好控制。
+
+### 原理 1：时间分成「逻辑 tick」与「渲染帧」
+- 新增 `Core/LogicClock.cs`：`Advance(deltaTime)` 把渲染帧时间累加进 `_accumulator`，每满 `TickSeconds`（默认 1/60s）就返回 1 步；`NextTick()` 递增并返回逻辑帧号 `Tick`；
+- `LevelController.Update()` 只做两件事：`HandleGlobalKeys()`（Esc/R/N/F1 这类全局键按渲染帧读）→ 若在游玩：`due = _clock.Advance(Time.deltaTime)`，循环 `due` 次 `RunTick(_clock.NextTick())`；
+- 一帧可能 0 个 tick（高刷屏）或多个 tick（低帧率/卡顿）：**单帧最多补 `MaxStepsPerFrame = 8` 个 tick，超出丢弃积压**，避免「越卡越补、越补越卡」；
+- 比较时带 `1e-5f` 容差：60fps 每帧 `deltaTime≈1/60` 时不会因浮点误差偶尔少跑一个 tick；
+- 暂停：`Time.timeScale = 0` 时 `Time.deltaTime = 0` → `Advance` 返回 0 → 逻辑自然停住（不用额外写「暂停跳过」）；
+- **固定 tick 的意义**：同样的初始状态 + 同样的每个 tick 的输入命令 = 同样的结果（可回放、可校验），并且以后联网时服务器按同样 tick 推进，客户端与服务器有共同的「帧号」。
+
+### 原理 2：输入 = 数据（命令），输入源 = 可替换的入口
+- `Input/PlayerInputCommand.cs`：纯数据结构
+  ```csharp
+  public struct PlayerInputCommand
+  {
+      public int Tick;            // 第几个逻辑 tick（将来服务器和解要对账）
+      public int PlayerIndex;     // 玩家槽位号：0 = P1，1 = P2
+      public sbyte MoveX, MoveY;  // -1 / 0 / 1（格子坐标：上 = (0,-1)）
+      public bool IcePressed;     // 这一 tick 是否按了冰键（边沿，只 true 一次）
+  }
+  ```
+- `Input/IInputSource.cs`：`PlayerInputCommand Poll(int tick, int playerIndex)`——**每个玩家槽位持有一个实现**；
+- `Input/PlayerKeyMap.cs`：键位表（`label / up / down / left / right / ice`），`ReadDirection(isHeld)` 按 上→下→左→右 固定优先级读数（和旧代码顺序一致）；`CreateDefault(0)` = WASD + 空格，`CreateDefault(1)` = 方向键 + 右 Shift；
+- `Input/KeyboardInputSource.cs`：本地实现。方向每 tick 读「是否按住」（按住会持续产生移动命令，玩家逐格走）；**冰键用「上一 tick 是否按住」做边沿检测**（`_iceHeldLastPoll`）——从松到按的第一个 tick 返回 `IcePressed = true`，之后按住不再触发，松开再按才再触发。这样一帧跑多个 tick 不会重复触发，也不依赖 `GetKeyDown`；
+- 关键边界：`PlayerController` 不再出现任何 `Input.*`（一个都不读），只暴露 `ConsumeCommand(in PlayerInputCommand)` 与 `AdvanceTick(dt)`。
+
+### 原理 3：逻辑推进与表现插值分开
+| 角色 | 逻辑（tick 驱动，`AdvanceTick(dt)`，dt = 1/60 固定值） | 表现（渲染帧驱动，`Update()`） |
+| --- | --- | --- |
+| PlayerController | 补间进度 `_elapsed += dt`，满 `playerMoveSecondsPerCell` 落格并通知 `OnPlayerEnteredCell`；冰技能冷却 `_iceCooldownRemaining -= dt` | 若 `_moving`：`Lerp(_from,_to,_elapsed/每格耗时)` 写到 Transform |
+| EnemyAI | `_brain.Tick(dt)`（哨兵冷却）；移动补间完成 → `OnEnemyEnteredCell`；步进计时 `_timer += dt` 满 `stepInterval` 调 `TryStep()` | 若 `_moving`：按 `_elapsed/_activeMoveDuration` 插值位置 |
+| Fruit | 移动补间完成 → `OnFruitEnteredCell`；`Roam` 水果随机移动计时 `_timer += dt` 满 `moveInterval` 调 `TryMoveRandom()` | 旋转 + 上下浮动 + 移动中的位置插值 |
+- 抓人连续判定（相向换格穿透）改用 `LogicPosition`（按 tick 进度算的插值位置，不用 Transform）→ 判定结果和渲染帧率、画面插值无关；
+- 落格时把 Transform 对齐到目标点（`transform.position = _to`），避免「逻辑已到格、画面还差半格」。
+
+### 以后接联机改哪里（这一层预留的接口就是这些）
+- **只换输入源实现**：加一个 `NetworkInputSource : IInputSource`，`Poll` 从收到的包/队列里取出「该玩家该 tick 的命令」；`LevelController.SetInputSource(slot, source)` 就是注入点（测试已在用它注入假输入源）；
+- 权威端（服务器/房主）也是在 `RunTick` 里「收各玩家命令 → 应用 → 模拟」——现在 `RunTick` 的输入循环已经长这样；
+- `Tick` 字段留着给以后「服务器已处理到第 N tick」的和解/预测用；本轮只做本地，不做网络收发。
+
+### 验证
+- [x] Roslyn 编译运行时脚本 exit 0
+- [x] 新增 `Tests/EditMode/LogicClockTests.cs`（5 例：不满一 tick 不推进、累积多个 tick、NextTick 递增、0/负时间忽略、大卡顿最多 8 步并丢积压、Reset）
+- [x] 新增 `Tests/EditMode/InputCommandTests.cs`（7 例：P1/P2 默认键位、方向优先级、命令带 tick/玩家号、冰键边沿只触发一次、两个输入源互不串扰、无输入 = Idle）
+- [x] 全量测试在步骤 3/3 完成后复跑：214 用例全绿（原有 183 个用例的断言不需要因为 tick/输入重构而改，行为保持一致）
+
+---
+
+## 2027-01-01 · [功能扩展 v7 · 步骤 2/3] 玩家槽位化 + 本地同屏双人
+
+### 原理：什么是「玩家槽位」（slot）
+- 槽位就是一个稳定的编号（0 = P1，1 = P2）。三样东西按槽位对齐：
+  1. `LevelController._players[i]`：第 i 个玩家的 `PlayerController`（`PlayerIndex = i`）；
+  2. `LevelController._inputSources[i]`：第 i 个玩家的输入源；
+  3. 后续联网时：第 i 条连接 = 槽位 i（「一条连接一个玩家」就是联机的操作分离方式）。
+- `RunTick` 的输入循环：`for i in 玩家数: cmd = _inputSources[i].Poll(tick, player.PlayerIndex); if cmd.IcePressed → OnIceActionInput(player); player.ConsumeCommand(cmd);`
+  —— **P1 的命令只会交给 `_players[0]`，P2 的只会交给 `_players[1]`**；这是结构上的隔离，不靠 `if (playerIndex == 1)`。
+- 旧的 `lc.Player` 保留为 `_players[0]` 的快捷属性（兼容单人调用与旧测试）；新增 `Players` / `ActivePlayerCount` / `SessionPlayerCount`。
+
+### 出生点与人数
+- 地图字符新增 `Q`（第二玩家出生点，每关最多 1 个；`LevelGrid` 解析为 `SecondPlayerStart` / `PlayerStarts = [P, Q]`）；4 关都在 P 右侧放了一个 Q（如 `LV_01` 第 3 行 `#.PQ..........#`），求解器把 Q 当空地，par 不变；
+- 校验器：`AllowedChars` 加 Q；`Q` 超过 1 个报错；`Q` 可以没有（兼容只有 P 的单人关）；
+- 人数走「场景重载意图」：`s_playerCount`（静态）在 `LoadLevel` 时写入，新场景 `Awake` 读出 → `_sessionPlayerCount` → `SpawnEntities` 按 `Mathf.Min(请求人数, PlayerStarts.Count)` 生成玩家；缺 Q 时打 Warning 并按 1 人开局；
+- 切换人数：`GameRequestEvent` 新增 `PlayerCount`（0 = 沿用）；主菜单新增「单人游戏」（1）与「双人同屏」（2）两个按钮，`HandleStartGameRequest` 发现 `want != _sessionPlayerCount` 就 `LoadLevel(-1, LevelSelect, want)`（玩家在 Awake 生成，必须重载才能换槽位）；**重来 / 下一关 / 回选关 / 回主菜单都默认沿用 `_sessionPlayerCount`**，所以双人打到一半重来仍是双人；
+- 玩家外观：P1 黄、P2 青（`_player2Mat`）；HUD 顶部显示「双人同屏」（`LevelStartedEvent.PlayerCount`）；玩家对象名 `Player_1` / `Player_2`。
+
+### 每人独立的东西
+| 行为 | 实现 | 说明 |
+| --- | --- | --- |
+| 冰技能冷却 | 从 `LevelController._iceActionCooldownTimer` 挪到 `PlayerController._iceCooldownRemaining`（`IsIceOnCooldown` / `StartIceCooldown` / `AdvanceTick` 递减） | 以前只有一个计时器，P1 按空格会卡住 P2；现在每人一份 |
+| 互相挡路 | `PlayerController.TryStep` 增加 `_controller.IsCellOccupiedByOtherPlayer(next, this)` | 两人不能叠在同一格，否则抓人/占位判定会乱；被队友挡住仍更新 `Facing`（可对着冰按空格） |
+| 造冰/破冰射线 | `LevelController.IsCellOccupiedByActor` 改为检查**全部**玩家（+ 水果 + 敌人） | 冰墙停在另一名玩家前一格，不会把人冻进冰里 |
+| 吃水果 / 过关 | 任一玩家走到水果格都算（`OnFruitEnteredCell` 查任意玩家）；剩余水果与得分共享 | 合作共玩 |
+| 被抓 | 任一玩家被敌人碰到即失败（`OnEnemyEnteredCell` 查任意玩家；`CheckCatchDistance` 玩家×敌人双层循环） | 玩家之间不算抓 |
+
+### 键位配置（改键不改代码）
+- `SO_GameConfig.playerKeyMaps`（`PlayerKeyMap[]`，下标 = 槽位）：当前 `SO_GameConfig.asset` 里 P1 = W/A/S/D + Space，P2 = ↑/←/↓/→ + RightShift（YAML 里枚举存的是数字：W=119、Space=32、UpArrow=273、RightShift=303…）；
+- 为什么 P2 冰键用右 Shift 不用回车：旧版 uGUI `StandaloneInputModule` 把回车/空格当 Submit，若 Play 时还有按钮处于选中状态，回车可能重复触发按钮；右 Shift 不参与 UI 提交；
+- 校验器新增 `ValidateKeyMaps`：表为空 / 元素空引用 / 键为 `KeyCode.None` / 同一玩家两个动作绑同一个键 / 不同玩家共用同一个键 → 都给出定位报错（如 `键位冲突：按键 Space 同时被 P1.ice 与 P2.ice 占用`）。
+
+### 验证（PlayMode `LocalCoopTests` 7 例，真实加载 Boot 场景）
+1. 主菜单请求双人 → 重载后选关界面 2 个玩家（槽位 0/1）、出生在 P/Q、键位表从资产正确解析（W/Space/↑/RightShift）、`LevelStartedEvent.PlayerCount = 2`、tick 在推进；
+2. 注入假输入源：P1 向左命令只让 P1 走到 (1,2)，P2 原地不动；再给 P2 向下命令只有 P2 动；
+3. 假输入源的 `IcePressed` 命令 → P2 造出冰墙、只有 P2 进冷却；P1 不冷却；
+4. `OnIceActionInput(P1)` 后立刻 `OnIceActionInput(P2)` 仍成功（冷却独立）；
+5. 玩家互挡（`TryStep` 朝队友走返回 false、位置不变、面向更新）；`UseIceAction` 朝队友方向不在队友格造冰；
+6. P2 走到水果格能吃到（+100）；`OnEnemyEnteredCell(P2 所在格)` → 结算失败、不写档；
+7. 暂停 → 重来 → 新场景仍 2 人、P2 回到 Q。
+
+---
+
+## 2027-01-01 · [功能扩展 v7 · 步骤 3/3] 敌人多目标 + 规则收口 + 验收清单
+
+### 原理：敌人从「知道一个玩家」变成「知道玩家集合」
+- `EnemyBrainContext` 新增 `Vector2Int[] PlayerCells`（顺序 = 玩家槽位顺序，稳定，决定平局时的确定性）；保留 `PlayerCell` 字段 = **离敌人最近**的玩家格（旧的单玩家构造仍可用，`PlayerCells = [playerCell]`）；
+- `EnemyAI.TryStep` 每步把 `_controller.Players` 的格子装进数组交给 Brain，Brain 自己选目标——**选目标的规则放在 Brain 里（可单测），外壳只负责走格**；
+- `ChaserBrain`（范围追击）：直接用 `ctx.PlayerCell`（最近玩家）：最近者都不在 `aggroRange` 内，其它玩家只会更远，所以「追最近、范围外/封路巡逻」逻辑不变；
+- `SentryBrain`（哨兵）：`FindVisiblePlayerIndex` 遍历所有玩家，用同一套四向视线规则（同排/同列、≤ `viewRange`、中间无墙/无冰），多个都看见时取最近（同距取下标小者）；发动冲锋时记下 `_chargeTargetIndex`，冲锋过程追的是 `ctx.PlayerCells[idx]`（该玩家当前格，玩家在跑也能跟）；追不到中断 → 进冷却；`FinishCharge` 清掉锁定；
+- `PatrollerBrain`：不关心玩家，无改动；
+- 规则收口：任一玩家被抓即失败（见步骤 2/3）；水果与得分共享；对局开始时 `LevelStartedEvent.PlayerCount` 交给 UI。
+
+### 新增测试（EditMode）
+- `EnemyBrainTests` +4（12 → 16）：范围追击两人时追最近；最近者在范围外则巡逻；哨兵只冲看得见的那个人（另一人在斜向不触发）；两人都可见时冲最近者（同排/同列的上下各一人）；
+- `LevelValidatorTests` +6（40 → 46）：Q 合法通过 / 两个 Q 报错 / 键位表空 / 空引用 / 同玩家重复键 / 跨玩家冲突 / None 键；
+- `LevelGridTests` +2（5 → 7）：Q 解析顺序 P→Q 且可通行；无 Q 的图只有 1 个出生点；
+- 新增 `LogicClockTests` 5、`InputCommandTests` 7（步骤 1/3 已列）；
+- 新增 PlayMode `LocalCoopTests` 7（步骤 2/3 已列）。
+
+### 实跑结果
+- Roslyn 编译：exit 0
+- Unity 批处理：**EditMode 187/187、PlayMode 27/27（合计 214）全部通过**；原有 183 个用例全部回归通过（输入/tick/玩家槽位重构没有改变单人行为）
+
+### 待用户手动验收（Unity 打开 Boot → Play）
+1. 主菜单出现「单人游戏 / 双人同屏 / 退出游戏」，副标题写明 P1（WASD + 空格）与 P2（方向键 + 右 Shift）
+2. 点「双人同屏」→ 进入选关（场景会重载一次）→ 进第 1 关：两个胶囊（黄 = P1、青 = P2），紧挨着站在 `'P'` 与 `'Q'`；HUD 顶部显示「… · 双人同屏」
+3. 同时操作：P1 用 WASD 走、空格造/破冰；P2 用方向键走、右 Shift 造/破冰；**两人各走各的、不会互相带着动**；P1 放完冰立刻让 P2 放冰应成功（冷却各自独立）；两人不能走进同一格（互相挡路）；造冰射线不会把冰造到队友格子里
+4. 吃水果/得分两人共享；任一玩家被敌人碰到 → 直接结算失败
+5. 暂停 → 重新开始 / 返回选关 / 下一关：回来仍是双人（HUD 仍显示「双人同屏」）
+6. 敌人多目标：范围追击者会追离它最近的玩家；哨兵看见谁（同排/同列、视野内、无冰挡）就冲谁（Console `[Enemy] 哨兵：发现玩家 · 快速冲锋`）
+7. 键位修改：在 `SO_GameConfig.asset` 改 `playerKeyMaps`（比如把 P2 的冰键改成 `RightControl` 或 `Keypad0`）→ Play 生效；故意把 P2 的冰键改成 `Space`（与 P1 冲突）→ Play 弹出「配置校验失败」面板并报 `键位冲突：按键 Space 同时被 P1.ice 与 P2.ice 占用`
+8. 回归：单人模式（主菜单「单人游戏」）所有旧流程正常（选关 / 过关 / 下一关 / 暂停 / 重来 / 冰技能 / 可移动水果），Console 无红色报错
+
+### 下一步（若要做跨机联机，按顺序）
+1. 网络传输层 + `NetworkInputSource`（`Poll` 从队列取该槽位的命令）→ 复用现在 `RunTick` 的输入循环
+2. 权威模拟（房主或服务器跑 `RunTick`）+ 快照广播 + 客户端预测/和解/插值
+3. 随机数种子化（`Fruit` 的 `Random.Range` → 可播种 PRNG）与快照/掉线重连

@@ -98,5 +98,35 @@ namespace BadIceCream.Tests
             Assert.Throws<ArgumentException>(() => { new LevelGrid(null); }, "null 地图应抛异常");
             Assert.Throws<ArgumentException>(() => { new LevelGrid(new[] { "####", "###" }); }, "行长不一致应抛异常");
         }
+
+        [Test]
+        public void SecondPlayerSpawn_Q_Parsed_InSlotOrder_AndWalkable()
+        {
+            var grid = new LevelGrid(new[]
+            {
+                "#######",
+                "#P.Q..#",
+                "#..F.E#",
+                "#######",
+            });
+
+            Assert.AreEqual(new Vector2Int(1, 1), grid.PlayerStart, "P 仍是槽位 0");
+            Assert.IsTrue(grid.HasSecondPlayerStart, "含 Q 时应标记有第二出生点");
+            Assert.AreEqual(new Vector2Int(3, 1), grid.SecondPlayerStart, "Q 是槽位 1");
+            Assert.AreEqual(2, grid.PlayerStarts.Count, "PlayerStarts = [P, Q]");
+            Assert.AreEqual(new Vector2Int(1, 1), grid.PlayerStarts[0]);
+            Assert.AreEqual(new Vector2Int(3, 1), grid.PlayerStarts[1]);
+            Assert.IsTrue(grid.IsWalkable(new Vector2Int(3, 1)), "Q 所在格可通行");
+        }
+
+        [Test]
+        public void MapWithoutQ_HasOnlyFirstPlayerStart()
+        {
+            var grid = new LevelGrid(Map);
+            Assert.IsFalse(grid.HasSecondPlayerStart);
+            Assert.AreEqual(1, grid.PlayerStarts.Count);
+            Assert.AreEqual(grid.PlayerStart, grid.PlayerStarts[0]);
+        }
+
     }
 }

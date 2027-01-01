@@ -14,13 +14,14 @@ namespace BadIceCream
     ///      发布 状态变化 / 关卡开始 / 得分 / 水果数 / 结算 / 选关进度 / 配置错误 事件；订阅 UI 发来的请求事件。
     ///      本类不引用任何界面视图，界面也不引用本类；副作用（时间缩放、输入开关）仍由本类掌控。
     ///   5. 功能扩展：选关（StartLevel）+ 多关推进（过关解锁下一关，结算「下一关」）。
-    ///      切关 / 重来 / 回菜单沿用「重载场景」：用静态标记告诉新场景「加载哪一关、直接进哪个状态」。
+    ///      切关 / 重来 / 回菜单沿用「重载场景」：用静态标记告诉新场景「加载哪一关、进哪个状态、几个人玩」。
     ///   6. 功能扩展（冰块机制）：地图 'B' 与玩家空格生成的冰墙都是 IceBlock 实体；规则判定在纯逻辑 IceRules，
     ///      本类负责生成/销毁实体并同步 LevelGrid 的冰层（玩家移动、敌人 BFS 寻路自动把冰当障碍）。
-    ///      空格破冰会破坏面前一整路连续冰墙；敌人追击路线被冰墙封死时由 PatrolRules 驱动原地左右/上下巡逻。
-    ///   7. 功能扩展 v4（多敌人类型）：敌人由 SO_EnemyConfig 配置（数值/外观/行为类型），
-    ///      决策交给 Core/AI 下的 IEnemyBrain 实现（范围追击 / 纯巡逻 / 巡逻+看见冲锋）；
-    ///      关卡用 'E'（默认敌人）+ enemySpawns（额外指定类型敌人）混合摆放。
+    ///   7. 功能扩展 v4：敌人由 SO_EnemyConfig 配置，决策交给 Core/AI 下的 IEnemyBrain 实现。
+    ///   8. 功能扩展 v7（本类核心变化）：逻辑改为**固定 tick**（LogicClock，1/60s）；每个玩家槽位持有一个
+    ///      IInputSource（本地 = KeyboardInputSource），每 tick 轮询得到 PlayerInputCommand 后应用到对应玩家；
+    ///      支持本地同屏 2 人（Players 列表 + 'Q' 出生点），每名玩家独立冰技能冷却、互相挡路。
+    ///      将来联网只需把某个槽位的输入源换成网络来源（NetworkInputSource），规则层不用改。
     /// </summary>
     public sealed class LevelController : MonoBehaviour
     {
@@ -35,12 +36,16 @@ namespace BadIceCream
         /// <summary>功能扩展 v5：生成/破坏冰墙时从玩家位置向外逐格的节奏（秒/块）。</summary>
         public const float IceStaggerSeconds = 0.1f;
 
+        /// <summary>功能扩展 v7：本地同屏最多支持的玩家数（键位表可按玩家槽位扩展）。</summary>
+        public const int MaxLocalPlayers = 2;
+
         // 玩家与敌人的平面距离小于它就判抓到（0.6 格：刚好在双方身体开始重叠时，又不误伤相邻格 1.0 格）
         private const float CatchDistance = 0.6f;
 
-        // 重载场景时携带的一次性意图：目标关卡下标（-1 = 不指定，用第 1 关）与加载后要进入的状态
+        // 重载场景时携带的一次性意图：目标关卡下标（-1 = 不指定，用第 1 关）、加载后要进入的状态、玩家数
         private static int s_pendingLevelIndex = -1;
         private static GameState s_initialState = GameState.MainMenu;
+        private static int s_playerCount = 1;
 
         public static LevelController Instance { get; private set; }
 
@@ -51,7 +56,22 @@ namespace BadIceCream
         public GameEventBus Events => _events;
 
         public LevelGrid Grid { get; private set; }
-        public PlayerController Player { get; private set; }
+
+        /// <summary>1 号玩家（槽位 0）；兼容单人时代的调用 / 测试。</summary>
+        public PlayerController Player => _players.Count > 0 ? _players[0] : null;
+
+        /// <summary>功能扩展 v7：本局实际生成的玩家列表（按槽位顺序：0 = P1，1 = P2）。</summary>
+        public IReadOnlyList<PlayerController> Players => _players;
+
+        /// <summary>本局实际参与的玩家数（1 或 2；关卡缺 'Q' 时双人会话会降为 1 并打 Warning）。</summary>
+        public int ActivePlayerCount => _players.Count;
+
+        /// <summary>本会话请求的玩家数（1 = 单人，2 = 本地双人；切关/重来/下一关保持不变）。</summary>
+        public int SessionPlayerCount => _sessionPlayerCount;
+
+        /// <summary>功能扩展 v7：逻辑时钟（固定 tick；已推进的 tick 数即逻辑帧号）。</summary>
+        public LogicClock Clock => _clock;
+
         public EnemyAI[] Enemies { get; private set; }
 
         /// <summary>当前关卡下标（对应 config.levels）。</summary>
@@ -72,22 +92,27 @@ namespace BadIceCream
         public int Score { get; private set; }
 
         private readonly List<Fruit> _fruits = new List<Fruit>();
+        private readonly List<PlayerController> _players = new List<PlayerController>();
+        // 功能扩展 v7：每个玩家槽位一个输入源（本地 = 键盘；将来联网 = 网络包）
+        private readonly List<IInputSource> _inputSources = new List<IInputSource>();
         // 功能扩展（冰块机制）：格子 → 冰块实体；与 LevelGrid 的冰层保持一致
         private readonly Dictionary<Vector2Int, IceBlock> _iceBlocks = new Dictionary<Vector2Int, IceBlock>();
         private readonly GameStateMachine _fsm = new GameStateMachine();
+        private readonly LogicClock _clock = new LogicClock();
         // 功能扩展 v4：每种敌人类型按配置的 color 缓存一份占位材质
         private readonly Dictionary<SO_EnemyConfig, Material> _enemyMats = new Dictionary<SO_EnemyConfig, Material>();
         // 功能扩展 v6：每种水果类型按配置的 color 缓存一份占位材质
         private readonly Dictionary<SO_FruitConfig, Material> _fruitMats = new Dictionary<SO_FruitConfig, Material>();
         private Transform _entitiesRoot;
-        private float _iceActionCooldownTimer;
         private GameEventBus _events;
         private SaveData _save;
+        private int _sessionPlayerCount = 1;
         private Material _floorLightMat;
         private Material _floorDarkMat;
         private Material _wallMat;
         private Material _iceMat;
         private Material _playerMat;
+        private Material _player2Mat;
         private Material _fruitMat;
         private Material _enemyMat;
 
@@ -101,6 +126,11 @@ namespace BadIceCream
             ui.Bind(_events);
 
             _events.Subscribe<GameRequestEvent>(OnGameRequest);
+
+            // 重载场景带入的一次性意图（先取出并复位，避免影响下一次普通启动）
+            int requestedPlayers = s_playerCount;
+            s_playerCount = 1;
+            _sessionPlayerCount = Mathf.Clamp(requestedPlayers, 1, MaxLocalPlayers);
 
             // L3.1：先校验配置，任何一条不通过就停在错误界面（Console 同时打 Error），不静默继续
             List<string> errors = LevelValidator.Validate(config);
@@ -151,27 +181,71 @@ namespace BadIceCream
 
         private void Update()
         {
-            if (_iceActionCooldownTimer > 0f) _iceActionCooldownTimer -= Time.deltaTime;
+            // 全局快捷键（不属于任何玩家，按渲染帧读一次即可）：Esc 暂停/继续/返回、R 重来、N 下一关、F1 事件流水
+            HandleGlobalKeys();
 
-            // 连续碰撞检查：玩家和敌人相向而行、在同一帧互换格子时，双方都会“到达对方原来的格子”，
-            // 只比较格子编号会漏判（看起来就是互相穿过去）。这里每帧按平面距离再查一次，把这种情形补上。
-            if (IsPlaying && Player != null && Enemies != null)
+            if (!IsPlaying) return;
+
+            // 功能扩展 v7：逻辑只在固定 tick 上推进。渲染帧可能对应 0 个、1 个或多个 tick；
+            // 与帧率无关，所以本地双人、以后联网（服务器固定 tick）用的是同一套规则节奏。
+            int due = _clock.Advance(Time.deltaTime);
+            for (int i = 0; i < due; i++)
             {
-                Vector3 playerPos = Player.transform.position;
-                foreach (EnemyAI enemy in Enemies)
+                if (!IsPlaying) break;
+                RunTick(_clock.NextTick());
+            }
+        }
+
+        /// <summary>一个固定逻辑 tick：先推进所有实体逻辑，再采样每个玩家的输入命令并应用，最后做连续抓人判定。</summary>
+        private void RunTick(int tick)
+        {
+            float dt = _clock.TickSeconds;
+
+            // 1) 逻辑推进：玩家（移动补间 / 冰技能冷却）→ 敌人（Brain 冷却 / 步进 / 补间）→ 水果（随机移动计时 / 补间）
+            for (int i = 0; i < _players.Count; i++)
+            {
+                if (_players[i] != null) _players[i].AdvanceTick(dt);
+                if (!IsPlaying) return;
+            }
+
+            if (Enemies != null)
+            {
+                for (int i = 0; i < Enemies.Length; i++)
                 {
-                    if (enemy == null) continue;
-                    Vector3 enemyPos = enemy.transform.position;
-                    float dx = playerPos.x - enemyPos.x;
-                    float dz = playerPos.z - enemyPos.z;
-                    if (dx * dx + dz * dz < CatchDistance * CatchDistance)
-                    {
-                        OnPlayerCaught();
-                        return;
-                    }
+                    if (Enemies[i] != null) Enemies[i].AdvanceTick(dt);
+                    if (!IsPlaying) return;
                 }
             }
 
+            // 水果列表在「被吃掉」时会在回调里移除元素，所以倒序遍历
+            for (int i = _fruits.Count - 1; i >= 0; i--)
+            {
+                if (i >= _fruits.Count) continue;
+                Fruit fruit = _fruits[i];
+                if (fruit != null) fruit.AdvanceTick(dt);
+                if (!IsPlaying) return;
+            }
+
+            // 2) 输入：每个玩家槽位从自己的输入源取一个命令 → 应用到对应玩家（只可能改到自己）
+            for (int i = 0; i < _players.Count; i++)
+            {
+                PlayerController player = _players[i];
+                if (player == null || !player.InputEnabled) continue;
+                if (i >= _inputSources.Count) continue;
+
+                PlayerInputCommand cmd = _inputSources[i].Poll(tick, player.PlayerIndex);
+                if (cmd.IcePressed) OnIceActionInput(player);
+                if (!IsPlaying) return;
+                player.ConsumeCommand(cmd);
+            }
+            if (!IsPlaying) return;
+
+            // 3) 抓人连续判定：玩家和敌人相向而行、在同一 tick 互换格子时补上判定（用逻辑位置，不看渲染插值）
+            CheckCatchDistance();
+        }
+
+        private void HandleGlobalKeys()
+        {
             // Esc：游玩 ⇄ 暂停；选关界面 → 返回主菜单。发「请求事件」而不是直接改状态，和按钮走同一条路径
             if (Input.GetKeyDown(KeyCode.Escape))
             {
@@ -195,6 +269,34 @@ namespace BadIceCream
                 Debug.Log(_events.DumpRecentTrace(20));
         }
 
+        /// <summary>连续碰撞检查：任一玩家与任一敌人的逻辑平面距离 &lt; CatchDistance → 抓获（任一玩家被抓即本局失败）。</summary>
+        private void CheckCatchDistance()
+        {
+            if (!IsPlaying || Enemies == null) return;
+
+            for (int p = 0; p < _players.Count; p++)
+            {
+                PlayerController player = _players[p];
+                if (player == null) continue;
+
+                Vector3 playerPos = player.LogicPosition;
+                for (int e = 0; e < Enemies.Length; e++)
+                {
+                    EnemyAI enemy = Enemies[e];
+                    if (enemy == null) continue;
+
+                    Vector3 enemyPos = enemy.LogicPosition;
+                    float dx = playerPos.x - enemyPos.x;
+                    float dz = playerPos.z - enemyPos.z;
+                    if (dx * dx + dz * dz < CatchDistance * CatchDistance)
+                    {
+                        OnPlayerCaught();
+                        return;
+                    }
+                }
+            }
+        }
+
         // ---------- 流程：请求 → 状态机 → 事件 ----------
 
         private void OnGameRequest(GameRequestEvent request)
@@ -202,7 +304,7 @@ namespace BadIceCream
             switch (request.Type)
             {
                 case GameRequestType.StartGame:
-                    if (_fsm.Current == GameState.MainMenu) ChangeState(GameState.LevelSelect);
+                    if (_fsm.Current == GameState.MainMenu) HandleStartGameRequest(request);
                     break;
                 case GameRequestType.StartLevel:
                     TryStartLevel(request.LevelIndex);
@@ -229,6 +331,24 @@ namespace BadIceCream
                     QuitGame();
                     break;
             }
+        }
+
+        /// <summary>
+        /// 主菜单点了「开始游戏」：可携带玩家数（1 = 单人 / 2 = 本地双人）。
+        /// 玩家数量在 Awake 时按场景意图生成，所以「单人 ⇄ 双人」切换要重载场景换槽位（直接进选关界面）。
+        /// </summary>
+        private void HandleStartGameRequest(GameRequestEvent request)
+        {
+            int want = request.PlayerCount >= 1
+                ? Mathf.Clamp(request.PlayerCount, 1, MaxLocalPlayers)
+                : _sessionPlayerCount;
+
+            if (want != _sessionPlayerCount)
+            {
+                LoadLevel(-1, GameState.LevelSelect, want);
+                return;
+            }
+            ChangeState(GameState.LevelSelect);
         }
 
         /// <summary>选关界面点了某一关：必须已解锁；选的就是当前已加载的关直接开局，否则重载场景换关。</summary>
@@ -275,7 +395,8 @@ namespace BadIceCream
             if (!ChangeState(GameState.Playing)) return;
 
             // 进入游玩时推一次初始数据：HUD 不读战斗数据，完全靠事件刷新
-            _events.Publish(new LevelStartedEvent(CurrentLevelIndex, config.levels.Length, config.levels[CurrentLevelIndex].displayName));
+            _events.Publish(new LevelStartedEvent(CurrentLevelIndex, config.levels.Length,
+                config.levels[CurrentLevelIndex].displayName, _players.Count));
             _events.Publish(new FruitCountChangedEvent(RemainingFruits, TotalFruits, false));
             _events.Publish(new ScoreChangedEvent(Score, 0, false));
         }
@@ -308,27 +429,28 @@ namespace BadIceCream
             return true;
         }
 
-        /// <summary>状态带来的「非界面」副作用：时间流速与玩家输入开关。</summary>
+        /// <summary>状态带来的「非界面」副作用：时间流速与全部玩家输入开关。</summary>
         private void ApplyStateSideEffects()
         {
+            bool playing = _fsm.Current == GameState.Playing;
             switch (_fsm.Current)
             {
                 case GameState.Playing:
                     Time.timeScale = 1f;
-                    if (Player != null) Player.InputEnabled = true;
                     break;
                 case GameState.Paused:
                     Time.timeScale = 0f;          // 冻结敌人 / 水果浮动 / 补间
-                    if (Player != null) Player.InputEnabled = false;
                     break;
                 default:
                     Time.timeScale = 1f;
-                    if (Player != null) Player.InputEnabled = false;
                     break;
             }
+
+            for (int i = 0; i < _players.Count; i++)
+                if (_players[i] != null) _players[i].InputEnabled = playing;
         }
 
-        /// <summary>重来：重载同一关并直接开局。</summary>
+        /// <summary>重来：重载同一关并直接开局（保持当前是单人还是双人会话）。</summary>
         private void Restart()
         {
             if (_fsm.Current != GameState.Paused && _fsm.Current != GameState.Result) return;
@@ -346,12 +468,15 @@ namespace BadIceCream
             LoadLevel(-1, GameState.LevelSelect);
         }
 
-        /// <summary>重载当前场景：记住「加载哪一关（-1 = 第 1 关 / 不指定）」和「加载后进哪个状态」。</summary>
-        private void LoadLevel(int levelIndex, GameState initialState)
+        /// <summary>
+        /// 重载当前场景：记住「加载哪一关（-1 = 第 1 关 / 不指定）」「加载后进哪个状态」「几个人玩（默认沿用当前会话）」。
+        /// </summary>
+        private void LoadLevel(int levelIndex, GameState initialState, int playerCount = -1)
         {
             Time.timeScale = 1f;
             s_pendingLevelIndex = levelIndex;
             s_initialState = initialState;
+            s_playerCount = playerCount > 0 ? Mathf.Clamp(playerCount, 1, MaxLocalPlayers) : _sessionPlayerCount;
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 
@@ -378,6 +503,31 @@ namespace BadIceCream
                 bests[i] = ProgressRules.LevelBest(_save, i);
             }
             _events.Publish(new LevelProgressEvent(names, bests, _save.highestUnlocked));
+        }
+
+        // ---------- 输入源（功能扩展 v7） ----------
+
+        /// <summary>
+        /// 为每个玩家槽位建立输入源：默认是本地键盘（按 SO_GameConfig.playerKeyMaps 的键位表）。
+        /// 将来联网：在此把非本地槽位换成 NetworkInputSource 即可，规则层不用改。
+        /// </summary>
+        private void SetupInputSources()
+        {
+            _inputSources.Clear();
+            for (int i = 0; i < _players.Count; i++)
+            {
+                PlayerKeyMap map = config.playerKeyMaps != null && i < config.playerKeyMaps.Length && config.playerKeyMaps[i] != null
+                    ? config.playerKeyMaps[i]
+                    : PlayerKeyMap.CreateDefault(i);
+                _inputSources.Add(new KeyboardInputSource(map));
+            }
+        }
+
+        /// <summary>测试 / 将来联机的注入点：替换某个玩家槽位的输入源（如假输入源、网络输入源）。</summary>
+        public void SetInputSource(int playerIndex, IInputSource source)
+        {
+            if (source == null || playerIndex < 0 || playerIndex >= _inputSources.Count) return;
+            _inputSources[playerIndex] = source;
         }
 
         // ---------- 场景搭建 ----------
@@ -417,13 +567,18 @@ namespace BadIceCream
             entitiesRoot.SetParent(transform, false);
             _entitiesRoot = entitiesRoot;
 
-            // 实体 1：玩家
-            var playerGo = CreatePrimitive(PrimitiveType.Capsule, "Player", entitiesRoot,
-                Grid.CellToWorld(Grid.PlayerStart, PlayerY), new Vector3(0.62f, 0.56f, 0.62f), _playerMat);
-            Player = playerGo.AddComponent<PlayerController>();
-            Player.Init(this, Grid.PlayerStart);
-
             SO_LevelConfig level = CurrentLevel;
+
+            // 实体 1：玩家（功能扩展 v7：玩家槽位列表；槽位 0 用 'P'，槽位 1 用 'Q'）
+            int spawnCount = Mathf.Min(_sessionPlayerCount, Grid.PlayerStarts.Count);
+            if (spawnCount < _sessionPlayerCount)
+            {
+                string levelId = level != null ? level.levelId : "?";
+                Debug.LogWarning($"[Level] 关卡 {levelId} 只有 {Grid.PlayerStarts.Count} 个玩家出生点（需要 {_sessionPlayerCount} 个，'P' 后还需 'Q'），按 {spawnCount} 人开局");
+            }
+            for (int i = 0; i < spawnCount; i++)
+                SpawnPlayer(i, Grid.PlayerStarts[i]);
+            SetupInputSources();
 
             // 实体 2：水果（功能扩展 v6）
             //   地图字符 'F' → SO_GameConfig.defaultFruit（默认水果类型，如静态水果）
@@ -462,6 +617,17 @@ namespace BadIceCream
             foreach (Vector2Int cell in initialIce) SpawnIceBlock(cell);
         }
 
+        /// <summary>生成一个玩家槽位：外观颜色按槽位区分（P1 黄 / P2 青），出生点来自地图 'P' / 'Q'。</summary>
+        private void SpawnPlayer(int playerIndex, Vector2Int cell)
+        {
+            Material mat = playerIndex == 0 ? _playerMat : _player2Mat;
+            var go = CreatePrimitive(PrimitiveType.Capsule, $"Player_{playerIndex + 1}", _entitiesRoot,
+                Grid.CellToWorld(cell, PlayerY), new Vector3(0.62f, 0.56f, 0.62f), mat);
+            var player = go.AddComponent<PlayerController>();
+            player.Init(this, cell, playerIndex);
+            _players.Add(player);
+        }
+
         /// <summary>生成一个敌人：外观（颜色/缩放）与行为（Brain/节奏）都来自它的 SO_EnemyConfig。</summary>
         private EnemyAI SpawnEnemy(Vector2Int cell, SO_EnemyConfig enemyConfig)
         {
@@ -484,7 +650,7 @@ namespace BadIceCream
             return mat;
         }
 
-        // ---------- 水果（功能扩展 v6：配置驱动 / 可移动） ----------
+        // ---------- 水果（功能扩展 v6：配置驱动 / 可移动；v7：逻辑由 tick 驱动） ----------
 
         /// <summary>按水果配置生成一个水果：外观（颜色/大小）与行为（静态/移动、间隔）都来自 SO_FruitConfig。</summary>
         private Fruit SpawnFruit(Vector2Int cell, SO_FruitConfig fruitConfig)
@@ -508,7 +674,7 @@ namespace BadIceCream
             return mat;
         }
 
-        /// <summary>移动水果想走进某格时查询：被其它水果或敌人占着就不能走（墙/冰由 LevelGrid.IsWalkable 挡）。</summary>
+        /// <summary>移动水果想走进某格时查询：被其它水果或敌人占着就不能走（墙/冰由 LevelGrid.IsWalkable 挡；玩家格不挡，水果走上去会被吃）。</summary>
         public bool IsBlockedByActorForFruit(Vector2Int cell, Fruit self)
         {
             for (int i = 0; i < _fruits.Count; i++)
@@ -521,24 +687,33 @@ namespace BadIceCream
             return false;
         }
 
-        /// <summary>水果移动到某格后通知：若玩家在那一格（水果撞上玩家）就被吃掉。</summary>
+        /// <summary>水果移动到某格后通知：若任一玩家在那一格（水果撞上玩家）就被吃掉。</summary>
         public void OnFruitEnteredCell(Vector2Int cell, Fruit fruit)
         {
             if (!IsPlaying || fruit == null) return;
-            if (Player != null && Player.Cell == cell) CollectFruitAt(cell);
+            if (IsCellOccupiedByPlayer(cell)) CollectFruitAt(cell);
         }
 
-        // ---------- 冰块机制（功能扩展：空格破冰 / 造冰墙） ----------
+        // ---------- 冰块机制（功能扩展：破冰 / 造冰墙；v7：每个玩家独立冷却） ----------
 
-        /// <summary>空格键入口：面向方向破冰或造冰墙；带冷却与状态守卫。真正的规则判定在 UseIceAction。</summary>
+        /// <summary>兼容单人入口：对 1 号玩家触发一次冰技能输入（冷却与状态守卫在里面）。</summary>
         public void OnIceActionInput()
         {
-            if (!IsPlaying || Player == null || Player.IsMoving) return;
-            if (_iceActionCooldownTimer > 0f) return;
+            OnIceActionInput(Player);
+        }
 
-            IceActionResult result = UseIceAction(Player.Cell, Player.Facing);
+        /// <summary>
+        /// 某个玩家的冰技能输入入口（面向方向破冰 / 造冰墙）；带状态守卫与该玩家自己的冷却。
+        /// 命令（空格）与测试都走这里；真正的规则判定在 IceRules，执行在 UseIceAction。
+        /// </summary>
+        public void OnIceActionInput(PlayerController player)
+        {
+            if (!IsPlaying || player == null || player.IsMoving) return;
+            if (player.IsIceOnCooldown) return;
+
+            IceActionResult result = UseIceAction(player.Cell, player.Facing);
             if (result.Type == IceActionType.None) return;
-            _iceActionCooldownTimer = config.iceActionCooldown;
+            player.StartIceCooldown(config.iceActionCooldown);
         }
 
         /// <summary>
@@ -576,10 +751,10 @@ namespace BadIceCream
             return result;
         }
 
-        /// <summary>某格是否被水果 / 敌人 / 玩家占据（造冰射线遇到它们要停，不能把角色冻进冰里）。</summary>
+        /// <summary>某格是否被水果 / 敌人 / 任意玩家占据（造冰射线遇到它们要停，不能把角色冻进冰里）。</summary>
         private bool IsCellOccupiedByActor(Vector2Int cell)
         {
-            if (Player != null && Player.Cell == cell) return true;
+            if (IsCellOccupiedByPlayer(cell)) return true;
             for (int i = 0; i < _fruits.Count; i++)
                 if (_fruits[i] != null && _fruits[i].Cell == cell) return true;
             if (Enemies != null)
@@ -587,6 +762,21 @@ namespace BadIceCream
                 foreach (EnemyAI enemy in Enemies)
                     if (enemy != null && enemy.Cell == cell) return true;
             }
+            return false;
+        }
+
+        private bool IsCellOccupiedByPlayer(Vector2Int cell)
+        {
+            for (int i = 0; i < _players.Count; i++)
+                if (_players[i] != null && _players[i].Cell == cell) return true;
+            return false;
+        }
+
+        /// <summary>功能扩展 v7：该格是否被「另一名玩家」占着（玩家之间互相挡路，不能叠在同一格）。</summary>
+        public bool IsCellOccupiedByOtherPlayer(Vector2Int cell, PlayerController self)
+        {
+            for (int i = 0; i < _players.Count; i++)
+                if (!ReferenceEquals(_players[i], self) && _players[i] != null && _players[i].Cell == cell) return true;
             return false;
         }
 
@@ -642,7 +832,7 @@ namespace BadIceCream
         public void OnEnemyEnteredCell(Vector2Int cell, EnemyAI enemy)
         {
             if (!IsPlaying) return;
-            if (Player != null && Player.Cell == cell) OnPlayerCaught();
+            if (IsCellOccupiedByPlayer(cell)) OnPlayerCaught();
         }
 
         private void CollectFruitAt(Vector2Int cell)
@@ -675,7 +865,7 @@ namespace BadIceCream
         public void OnPlayerCaught()
         {
             if (!IsPlaying) return;
-            Debug.Log("[Level] 被敌人抓到 —— 失败！");
+            Debug.Log("[Level] 有玩家被敌人抓到 —— 失败！");
             FinishLevel(false);
         }
 
@@ -716,6 +906,7 @@ namespace BadIceCream
             _wallMat = CreateMaterial(new Color(0.45f, 0.70f, 0.90f));
             _iceMat = CreateMaterial(new Color(0.55f, 0.90f, 1.00f));
             _playerMat = CreateMaterial(new Color(1.00f, 0.82f, 0.25f));
+            _player2Mat = CreateMaterial(new Color(0.30f, 0.86f, 0.95f));
             _fruitMat = CreateMaterial(new Color(1.00f, 0.32f, 0.42f));
             _enemyMat = CreateMaterial(new Color(0.55f, 0.26f, 0.86f));
         }

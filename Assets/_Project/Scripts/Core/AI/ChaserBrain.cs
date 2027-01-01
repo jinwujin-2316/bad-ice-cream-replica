@@ -3,8 +3,9 @@ using UnityEngine;
 namespace BadIceCream
 {
     /// <summary>
-    /// 范围追击（敌人类型 1，从原 EnemyAI 逻辑迁移而来）：
-    ///   · 与玩家的曼哈顿距离 ≤ aggroRange（0 = 不限距离）→ 用 GridPathfinder BFS 追玩家；
+    /// 范围追击（敌人类型 1，从原 EnemyAI 逻辑迁移而来；v7 支持多玩家）：
+    ///   · 目标 = 离自己最近的玩家（多人时取曼哈顿距离最小的那个）——最近的不在范围内，其它玩家只会更远；
+    ///   · 与目标玩家的曼哈顿距离 ≤ aggroRange（0 = 不限距离）→ 用 GridPathfinder BFS 追它；
     ///   · 范围外，或范围内但通往玩家的路被封死（BFS 无解）→ 原地左右/上下巡逻（PatrolRules）；
     ///   · 玩家一旦进入范围且路通，立刻恢复追击。
     /// 状态全在实例字段里，每个敌人一个实例；纯 C#，可直接 EditMode 测试。
@@ -35,15 +36,20 @@ namespace BadIceCream
         {
             if (ctx.Grid == null) return null;
 
-            bool inRange = _aggroRange <= 0 || Manhattan(ctx.Cell, ctx.PlayerCell) <= _aggroRange;
-            if (inRange)
+            if (ctx.HasPlayers)
             {
-                Vector2Int? chase = GridPathfinder.FindNextStep(ctx.Grid, ctx.Cell, ctx.PlayerCell);
-                if (chase != null)
+                // v7：上下文里的 PlayerCell 已是「最近玩家」；最近者够不到，其它玩家只会更远
+                Vector2Int target = ctx.PlayerCell;
+                bool inRange = _aggroRange <= 0 || Manhattan(ctx.Cell, target) <= _aggroRange;
+                if (inRange)
                 {
-                    _chasing = true;
-                    _patrol.Reset();
-                    return chase;
+                    Vector2Int? chase = GridPathfinder.FindNextStep(ctx.Grid, ctx.Cell, target);
+                    if (chase != null)
+                    {
+                        _chasing = true;
+                        _patrol.Reset();
+                        return chase;
+                    }
                 }
             }
 

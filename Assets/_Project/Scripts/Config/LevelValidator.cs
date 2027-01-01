@@ -1,11 +1,13 @@
 using System.Collections.Generic;
+using UnityEngine;
 
 namespace BadIceCream
 {
     /// <summary>
     /// L3.1 配置校验：把坏配置挡在开局之前，绝不静默跳过。
     /// 每条错误都是「人能看懂 + 能定位」的文本：关卡 ID + 第几行第几列 + 原因。
-    /// 不依赖任何 Unity 运行时 API（只读 SO 字段），后续 L3.3 可直接写 EditMode 单元测试。
+    /// 不依赖 Unity 运行时对象（只读 SO 字段与 KeyCode 枚举），L3.3 可直接写 EditMode 单元测试。
+    /// 功能扩展 v7：允许第二玩家出生点 'Q'（每关最多 1 个），并校验本地多玩家键位表（空引用 / None / 同表重复 / 跨玩家冲突）。
     /// </summary>
     public static class LevelValidator
     {
@@ -13,7 +15,7 @@ namespace BadIceCream
         public const int MaxWidth = 21;
         public const int MinHeight = 5;
         public const int MaxHeight = 21;
-        private const string AllowedChars = ". # B F P E";
+        private const string AllowedChars = ". # B F P E Q";
 
         /// <summary>校验整份配置；返回空列表表示全部通过。config 为 null 也会返回一条错误而不是抛异常。</summary>
         public static List<string> Validate(SO_GameConfig config)
@@ -28,8 +30,67 @@ namespace BadIceCream
             ValidateNumbers(config, errors);
             ValidateEnemyTypes(config, errors);
             ValidateFruitTypes(config, errors);
+            ValidateKeyMaps(config, errors);
             ValidateLevels(config, errors);
             return errors;
+        }
+
+        /// <summary>
+        /// 功能扩展 v7：本地多玩家键位表校验——表非空、元素非空；
+        /// 每个键不能是 None、同一玩家内不同动作不能绑同一个键、不同玩家之间不能共用同一个键（否则两人会同时响应）。
+        /// </summary>
+        private static void ValidateKeyMaps(SO_GameConfig c, List<string> errors)
+        {
+            if (c.playerKeyMaps == null || c.playerKeyMaps.Length == 0)
+            {
+                errors.Add("SO_GameConfig.playerKeyMaps 为空：至少配置 1 个玩家的键位表");
+                return;
+            }
+
+            // 已占用的键：KeyCode → "P1.up" 这样的来源描述
+            var used = new Dictionary<KeyCode, string>();
+
+            for (int i = 0; i < c.playerKeyMaps.Length; i++)
+            {
+                PlayerKeyMap map = c.playerKeyMaps[i];
+                if (map == null)
+                {
+                    errors.Add($"playerKeyMaps[{i}] 是空引用");
+                    continue;
+                }
+
+                string label = string.IsNullOrWhiteSpace(map.label) ? $"playerKeyMaps[{i}]" : map.label.Trim();
+                var own = new Dictionary<KeyCode, string>();
+
+                CheckKey(map.up, "up");
+                CheckKey(map.down, "down");
+                CheckKey(map.left, "left");
+                CheckKey(map.right, "right");
+                CheckKey(map.ice, "ice");
+
+                void CheckKey(KeyCode key, string action)
+                {
+                    if (key == KeyCode.None)
+                    {
+                        errors.Add($"[{label}] 键位 {action} 未绑定按键（KeyCode.None）");
+                        return;
+                    }
+
+                    if (own.TryGetValue(key, out string sameOwner))
+                    {
+                        errors.Add($"[{label}] 键位 {action} 与 {sameOwner} 绑定同一按键 {key}");
+                        return;
+                    }
+                    own[key] = action;
+
+                    if (used.TryGetValue(key, out string otherOwner))
+                    {
+                        errors.Add($"键位冲突：按键 {key} 同时被 {otherOwner} 与 {label}.{action} 占用");
+                        return;
+                    }
+                    used[key] = $"{label}.{action}";
+                }
+            }
         }
 
         /// <summary>功能扩展 v6：水果类型表与默认水果、每个水果类型的移动节奏/缩放。</summary>
@@ -213,6 +274,7 @@ namespace BadIceCream
                 errors.Add($"[{id}] 宽度 {width} 不在允许范围 {MinWidth}–{MaxWidth}");
 
             int playerCount = 0;
+            int secondPlayerCount = 0;
             int fruitCount = 0;
             int enemyCount = 0;
 
@@ -253,6 +315,9 @@ namespace BadIceCream
                         case 'P':
                             playerCount++;
                             break;
+                        case 'Q':
+                            secondPlayerCount++;
+                            break;
                         case 'E':
                             enemyCount++;
                             break;
@@ -265,6 +330,8 @@ namespace BadIceCream
 
             if (playerCount != 1)
                 errors.Add($"[{id}] 玩家出生点 P 必须恰好 1 个（当前 {playerCount} 个）");
+            if (secondPlayerCount > 1)
+                errors.Add($"[{id}] 第二玩家出生点 Q 最多 1 个（当前 {secondPlayerCount} 个）");
             if (fruitCount < 1)
                 errors.Add($"[{id}] 至少要有 1 个水果 F（当前 0 个）");
             if (enemyCount < 1)

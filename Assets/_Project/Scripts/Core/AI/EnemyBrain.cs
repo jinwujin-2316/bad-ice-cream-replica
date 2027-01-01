@@ -1,29 +1,65 @@
+using System;
 using UnityEngine;
 
 namespace BadIceCream
 {
-    /// <summary>敌人走一步时能看到的只读上下文。</summary>
+    /// <summary>
+    /// 敌人走一步时能看到的只读上下文。
+    /// 功能扩展 v7：除单个 PlayerCell 外，新增 PlayerCells（全部玩家槽位的格子，顺序稳定）——
+    /// 敌人由「只知道一个玩家」变成「知道所有玩家」，由 Brain 决定追谁 / 看见谁冲谁。
+    /// </summary>
     public readonly struct EnemyBrainContext
     {
         public readonly LevelGrid Grid;
         public readonly Vector2Int Cell;
+
+        /// <summary>最近的玩家格（单玩家时就是唯一玩家；没有玩家时等于 Cell）。</summary>
         public readonly Vector2Int PlayerCell;
+
+        /// <summary>全部玩家的格子（按玩家槽位顺序）。</summary>
+        public readonly Vector2Int[] PlayerCells;
+
         public readonly SO_EnemyConfig Config;
 
+        /// <summary>单玩家构造（兼容旧调用 / 旧测试）：PlayerCells 只有这一个玩家。</summary>
         public EnemyBrainContext(LevelGrid grid, Vector2Int cell, Vector2Int playerCell, SO_EnemyConfig config)
         {
             Grid = grid;
             Cell = cell;
-            PlayerCell = playerCell;
             Config = config;
+            PlayerCells = new[] { playerCell };
+            PlayerCell = playerCell;
         }
+
+        /// <summary>多玩家构造（功能扩展 v7）：PlayerCell 自动取离敌人最近的那一个（曼哈顿距离）。</summary>
+        public EnemyBrainContext(LevelGrid grid, Vector2Int cell, Vector2Int[] playerCells, SO_EnemyConfig config)
+        {
+            Grid = grid;
+            Cell = cell;
+            Config = config;
+            PlayerCells = playerCells ?? Array.Empty<Vector2Int>();
+            PlayerCell = cell;
+
+            int best = int.MaxValue;
+            for (int i = 0; i < PlayerCells.Length; i++)
+            {
+                int d = Mathf.Abs(PlayerCells[i].x - cell.x) + Mathf.Abs(PlayerCells[i].y - cell.y);
+                if (d < best)
+                {
+                    best = d;
+                    PlayerCell = PlayerCells[i];
+                }
+            }
+        }
+
+        public bool HasPlayers => PlayerCells != null && PlayerCells.Length > 0;
     }
 
     /// <summary>
     /// 敌人决策接口（功能扩展 v4，纯 C# 可单测）：每步返回下一格；null 表示原地不动。
     /// EnemyAI 只是外壳（计时/补间/抓人通知），具体「怎么走」全部交给实现类。
     /// 功能扩展 v5：Brain 可通过 StepIntervalOverride / MoveDurationOverride 临时改写节奏（哨兵快速冲锋），
-    /// 并通过 Tick(deltaTime) 驱动纯时间状态（冲锋冷却）。
+    /// 并通过 Tick(deltaTime) 驱动纯时间状态（冲锋冷却）；v7 起 Tick 的 deltaTime 来自固定 tick。
     /// </summary>
     public interface IEnemyBrain
     {
@@ -34,7 +70,7 @@ namespace BadIceCream
 
         void Reset();
 
-        /// <summary>每帧驱动（仅游玩中调用），用于冷却等纯时间状态；无时间状态的 Brain 留空即可。</summary>
+        /// <summary>每个逻辑 tick 驱动一次，用于冷却等纯时间状态；无时间状态的 Brain 留空即可。</summary>
         void Tick(float deltaTime);
 
         /// <summary>本次决策后到下一步决策的间隔（秒）；返回 0 表示使用 EnemyAI 的默认 StepInterval。</summary>

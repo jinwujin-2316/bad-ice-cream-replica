@@ -13,6 +13,19 @@ MonoBehaviour:
   m_Name: SO_GameConfig
   m_EditorClassIdentifier: 
   playerMoveSecondsPerCell: 0.12
+  playerKeyMaps:
+  - label: P1
+    up: 119
+    down: 115
+    left: 97
+    right: 100
+    ice: 32
+  - label: P2
+    up: 273
+    down: 274
+    left: 276
+    right: 275
+    ice: 303
   enemyStepInterval: 0.45
   enemyMoveDuration: 0.22
   enemies:

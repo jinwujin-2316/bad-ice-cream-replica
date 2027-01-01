@@ -35,12 +35,15 @@ namespace BadIceCream
         public readonly string Source;
         /// <summary>与关卡有关的请求（StartLevel）携带的目标关卡下标；其它请求为 -1。</summary>
         public readonly int LevelIndex;
+        /// <summary>功能扩展 v7：StartGame 可携带想要的玩家数（1 = 单人，2 = 本地双人）；0 = 不指定 / 沿用当前会话人数。</summary>
+        public readonly int PlayerCount;
 
-        public GameRequestEvent(GameRequestType type, string source = "", int levelIndex = -1)
+        public GameRequestEvent(GameRequestType type, string source = "", int levelIndex = -1, int playerCount = 0)
         {
             Type = type;
             Source = source;
             LevelIndex = levelIndex;
+            PlayerCount = playerCount;
         }
     }
 
@@ -63,12 +66,15 @@ namespace BadIceCream
         public readonly int LevelIndex;
         public readonly int LevelCount;
         public readonly string DisplayName;
+        /// <summary>功能扩展 v7：本局实际参与的玩家数（1 = 单人，2 = 本地同屏双人）。</summary>
+        public readonly int PlayerCount;
 
-        public LevelStartedEvent(int levelIndex, int levelCount, string displayName)
+        public LevelStartedEvent(int levelIndex, int levelCount, string displayName, int playerCount = 1)
         {
             LevelIndex = levelIndex;
             LevelCount = levelCount;
             DisplayName = displayName;
+            PlayerCount = playerCount;
         }
     }
 

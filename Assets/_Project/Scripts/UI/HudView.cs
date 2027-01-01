@@ -74,10 +74,11 @@ namespace BadIceCream
 
         public void Hide() => _root.SetActive(false);
 
-        public void SetLevel(string displayName, int levelIndex, int levelCount)
+        public void SetLevel(string displayName, int levelIndex, int levelCount, int playerCount = 1)
         {
             string name = string.IsNullOrEmpty(displayName) ? $"第 {levelIndex + 1} 关" : displayName;
-            _levelText.text = $"{name}  {levelIndex + 1} / {levelCount}";
+            string mode = playerCount >= 2 ? " · 双人同屏" : "";
+            _levelText.text = $"{name}  {levelIndex + 1} / {levelCount}{mode}";
         }
 
         public void SetFruitCount(int remaining, int total, bool punch = false)

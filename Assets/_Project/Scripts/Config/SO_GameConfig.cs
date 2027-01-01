@@ -16,6 +16,14 @@ namespace BadIceCream
         [Tooltip("玩家走一格用时（秒），越小手感越轻快")]
         [Min(0.01f)] public float playerMoveSecondsPerCell = 0.12f;
 
+        [Header("本地多玩家键位（功能扩展 v7：输入命令化 / 本地同屏多人）")]
+        [Tooltip("按玩家槽位顺序配置键位表：下标 0 = P1，下标 1 = P2。默认 P1 为 WASD+空格，P2 为方向键+右 Shift；改键只改这里")]
+        public PlayerKeyMap[] playerKeyMaps =
+        {
+            PlayerKeyMap.CreateDefault(0),
+            PlayerKeyMap.CreateDefault(1),
+        };
+
         [Header("敌人（全局默认，敌人资产里 stepInterval/moveDuration 填 0 时使用）")]
         [Tooltip("敌人每一步之间的间隔（秒），越小追得越紧")]
         [Min(0.01f)] public float enemyStepInterval = 0.45f;
