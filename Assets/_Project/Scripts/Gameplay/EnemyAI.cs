@@ -5,40 +5,33 @@ namespace BadIceCream
 {
     /// <summary>
     /// 敌人实体外壳（功能扩展 v4 重构后只做通用外壳；v5 支持 Brain 改写节奏与冷却计时；v7 改为固定 tick + 多目标；
-    /// v9 敌人之间互相识别不重叠 + 冰墙占位按视觉格判定）：
+    /// v9 敌人之间互相识别不重叠；v10 触碰玩家后碾过死者）：
     ///   1. 按自己的 SO_EnemyConfig 节奏（stepInterval / moveDuration，填 0 时回退到 SO_GameConfig 全局默认）走格；
     ///   2. 每个逻辑 tick 由 LevelController 调用 AdvanceTick：推进 Brain 的 Tick（冷却）、移动补间与步进计时；
-    ///   3. 每步把「怎么走」委托给 IEnemyBrain，上下文带上**全部玩家**的格子（EnemyBrainContext.PlayerCells）
+    ///   3. 每步把「怎么走」委托给 IEnemyBrain，上下文带上**全部存活玩家**的格子（EnemyBrainContext.PlayerCells）
     ///      与**其它敌人占据的格子**（EnemyBrainContext.EnemyCells）——Brain 决定追谁 / 看见谁冲谁，但都绕开同伴；
     ///   4. 到达格子后通知 LevelController 判定是否抓到玩家。
-    ///   5. v9：Cell 在「开始移动」时更新为目标格（逻辑预定），VisualCell 是按补间进度算出的视觉所在格；
-    ///      冰墙占位看 VisualCell（与眼睛一致），若冰墙盖住了正在进入的目标格则 BlockByIce 把敌人挡回起点格。
+    ///   5. v9：Cell 在「开始移动」时就更新为目标格，OriginCell 记起点格；Occupies 在移动中同时占起终点，
+    ///      敌人之间绝不重叠（v9.1 已回退冰墙按视觉格判定，冰墙仍按 Cell 占位）。
+    ///   6. v10：BeginCrush 让敌人在碾死玩家后沿指定方向连续迈步，碾过留在原地的扁盘。
     /// 表现层（位置插值）留在 Update，只读逻辑进度，不影响规则。
     /// </summary>
     public sealed class EnemyAI : MonoBehaviour
     {
-        /// <summary>当前逻辑格（开始移动时就更新为目标格）。</summary>
+        /// <summary>当前所在格子（开始移动时就更新为目标格）。</summary>
         public Vector2Int Cell { get; private set; }
 
         /// <summary>本次移动的起点格（静止时等于 Cell）。</summary>
         public Vector2Int OriginCell { get; private set; }
 
-        /// <summary>是否处于走格补间中（含被冰墙挡回起点的补间）。</summary>
+        /// <summary>是否处于走格补间中。</summary>
         public bool IsMoving => _moving;
 
-        /// <summary>
-        /// 视觉上所在的格（补间不足一半算起点格，过半算目标格）——
-        /// 冰墙占位用这个格，与玩家看到的敌人位置一致，避免「刚要动 / 刚动完」瞬间莫名造不出冰。
-        /// </summary>
-        public Vector2Int VisualCell
-        {
-            get
-            {
-                if (!_moving) return Cell;
-                float t = _activeMoveDuration > 0f ? _elapsed / _activeMoveDuration : 1f;
-                return t < 0.5f ? OriginCell : Cell;
-            }
-        }
+        /// <summary>上一次迈步方向（静止时用于决定碾压方向）。</summary>
+        public Vector2Int LastDirection { get; private set; }
+
+        /// <summary>是否正处于「碾过死者」的连续迈步中。</summary>
+        public bool IsCrushing => _crushStepsRemaining > 0;
 
         /// <summary>该格是否被这个敌人占据（移动期间同时占起点格与目标格，敌人之间绝不重叠）。</summary>
         public bool Occupies(Vector2Int cell)
@@ -91,6 +84,8 @@ namespace BadIceCream
         private float _activeMoveDuration;
         private Vector3 _from;
         private Vector3 _to;
+        private Vector2Int _crushDirection;
+        private int _crushStepsRemaining;
 
         public void Init(LevelController controller, Vector2Int startCell, SO_EnemyConfig enemyConfig = null)
         {
@@ -99,6 +94,9 @@ namespace BadIceCream
             _brain = EnemyBrainFactory.Create(enemyConfig);
             Cell = startCell;
             OriginCell = startCell;
+            LastDirection = Vector2Int.zero;
+            _crushDirection = Vector2Int.zero;
+            _crushStepsRemaining = 0;
             transform.position = controller.Grid.CellToWorld(startCell, transform.position.y);
             _timer = 0f; // 先等一个步长间隔再动，进场不至于立刻贴脸
             _moving = false;
@@ -124,6 +122,8 @@ namespace BadIceCream
                 _moving = false;
                 transform.position = _to;
                 _controller.OnEnemyEnteredCell(Cell, this);
+                // 碾压期间不停顿，下一 tick 立刻迈出下一步，碾过留在原地的扁盘
+                if (_crushStepsRemaining > 0) _timer = _activeStepInterval;
                 return;
             }
 
@@ -134,19 +134,15 @@ namespace BadIceCream
         }
 
         /// <summary>
-        /// 冰墙生成在「正在进入的目标格」时调用：取消进入、平滑退回起点格（视觉最多半格），
-        /// 避免敌人被新冰盖住或穿模；冰墙仍按原计划生成，玩家操作不被移动瞬间打断。
+        /// 碾死玩家后由 LevelController 调用：沿 direction 连续迈步（默认 2 步）碾过留在原地的扁盘；
+        /// 撞墙 / 冰 / 同伴时自动停止碾压并交回 Brain。静止时下一 tick 立即起步，不等常规步进间隔。
         /// </summary>
-        public void BlockByIce()
+        public void BeginCrush(Vector2Int direction, int steps = 2)
         {
-            if (!_moving || _controller == null || OriginCell == Cell) return;
-            Vector2Int origin = OriginCell;
-            Cell = origin;
-            _from = transform.position;
-            _to = _controller.Grid.CellToWorld(origin, _from.y);
-            _elapsed = 0f;
-            _activeMoveDuration = Mathf.Max(MoveDuration, 0.12f);
-            _timer = 0f;
+            if (_controller == null || direction == Vector2Int.zero) return;
+            _crushDirection = direction;
+            _crushStepsRemaining = Mathf.Max(1, steps);
+            if (!_moving) _timer = _activeStepInterval;
         }
 
         /// <summary>表现层：按逻辑进度插值位置（渲染帧驱动，不影响规则）。</summary>
@@ -165,10 +161,12 @@ namespace BadIceCream
             var players = _controller.Players;
             if (players == null || players.Count == 0) return;
 
-            // v7：上下文带全部玩家的格子（顺序 = 玩家槽位顺序，稳定），Brain 自己选择目标
+            // v7：上下文带全部存活玩家的格子（顺序 = 玩家槽位顺序，稳定）；v10：死亡玩家不再被追击
             var playerCells = new Vector2Int[players.Count];
             for (int i = 0; i < players.Count; i++)
-                playerCells[i] = players[i] != null ? players[i].Cell : new Vector2Int(-999, -999);
+                playerCells[i] = players[i] != null && !players[i].IsDead
+                    ? players[i].Cell
+                    : new Vector2Int(-999, -999);
 
             // v9：上下文带其它敌人占据的格（移动中同时占起点与目标格），Brain 寻路/巡逻绕开同伴
             var enemyCells = new List<Vector2Int>();
@@ -183,17 +181,42 @@ namespace BadIceCream
                 }
             }
 
-            var ctx = new EnemyBrainContext(_controller.Grid, Cell, playerCells, _enemyConfig, enemyCells.ToArray());
-            Vector2Int? next = _brain.Decide(ctx);
+            _activeStepInterval = StepInterval;
+            _activeMoveDuration = MoveDuration;
 
-            // 本次决策允许 Brain 改写节奏（例如哨兵冲锋：步进/补间都变快；0 表示用默认）
-            _activeStepInterval = _brain.StepIntervalOverride > 0f ? _brain.StepIntervalOverride : StepInterval;
-            _activeMoveDuration = _brain.MoveDurationOverride > 0f ? _brain.MoveDurationOverride : MoveDuration;
+            Vector2Int? next = null;
+            if (_crushStepsRemaining > 0)
+            {
+                Vector2Int forced = Cell + _crushDirection;
+                bool blockedByEnemy = false;
+                for (int i = 0; i < enemyCells.Count; i++)
+                    if (enemyCells[i] == forced) { blockedByEnemy = true; break; }
+                if (_controller.Grid.IsWalkable(forced) && !blockedByEnemy)
+                    next = forced;
+                else
+                    _crushStepsRemaining = 0;   // 撞墙/冰/同伴 → 停止碾压，交回 Brain
+            }
 
-            LogStateIfChanged();
+            if (next == null)
+            {
+                var ctx = new EnemyBrainContext(_controller.Grid, Cell, playerCells, _enemyConfig, enemyCells.ToArray());
+                next = _brain.Decide(ctx);
+
+                // 本次决策允许 Brain 改写节奏（例如哨兵冲锋：步进/补间都变快；0 表示用默认）
+                _activeStepInterval = _brain.StepIntervalOverride > 0f ? _brain.StepIntervalOverride : StepInterval;
+                _activeMoveDuration = _brain.MoveDurationOverride > 0f ? _brain.MoveDurationOverride : MoveDuration;
+
+                LogStateIfChanged();
+            }
+            else
+            {
+                _crushStepsRemaining--;
+            }
 
             if (next == null) return;
 
+            Vector2Int stepDir = next.Value - Cell;
+            if (stepDir != Vector2Int.zero) LastDirection = stepDir;
             OriginCell = Cell;
             Cell = next.Value;
             _from = transform.position;

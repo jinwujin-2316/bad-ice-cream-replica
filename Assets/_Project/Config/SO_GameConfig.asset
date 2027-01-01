@@ -40,6 +40,7 @@ MonoBehaviour:
   scorePerFruit: 100
   clearBonus: 200
   iceActionCooldown: 0.2
+  deathCrushDuration: 0.6
   levels:
   - {fileID: 11400000, guid: 7e0c9925b771f9392aee3029f99ff368, type: 2}
   - {fileID: 11400000, guid: b06df6adfa40e36efc0198db90a7ff4a, type: 2}

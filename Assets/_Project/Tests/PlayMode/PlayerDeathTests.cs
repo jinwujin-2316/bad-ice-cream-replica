@@ -1,0 +1,210 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+
+namespace BadIceCream.Tests
+{
+    /// <summary>
+    /// 功能扩展 v10（角色死亡状态 + 敌人碾过）PlayMode 测试：
+    ///   · 敌人碰到玩家 → 玩家压扁成扁盘留在原地、停止输入与移动；
+    ///   · 抓人的敌人沿方向连续迈步碾过死者，碾压窗口结束后才进入失败结算；
+    ///   · 死者不再挡住其他玩家与冰墙射线。
+    /// </summary>
+    public class PlayerDeathTests
+    {
+        private string _savePath;
+
+        private sealed class ChaseInputSource : IInputSource
+        {
+            public PlayerInputCommand Poll(int tick, int playerIndex)
+            {
+                LevelController lc = LevelController.Instance;
+                PlayerController player = lc != null && lc.Players.Count > playerIndex ? lc.Players[playerIndex] : null;
+                if (player == null || player.IsDead || lc.Enemies == null)
+                    return new PlayerInputCommand(tick, playerIndex, 0, 0, false);
+
+                Vector2Int best = Vector2Int.zero;
+                int bestDist = int.MaxValue;
+                foreach (EnemyAI e in lc.Enemies)
+                {
+                    if (e == null) continue;
+                    int d = Mathf.Abs(e.Cell.x - player.Cell.x) + Mathf.Abs(e.Cell.y - player.Cell.y);
+                    if (d < bestDist) { bestDist = d; best = e.Cell - player.Cell; }
+                }
+
+                int mx = 0, my = 0;
+                if (Mathf.Abs(best.x) >= Mathf.Abs(best.y))
+                    mx = best.x != 0 ? (int)Mathf.Sign(best.x) : 0;
+                else
+                    my = best.y != 0 ? (int)Mathf.Sign(best.y) : 0;
+                return new PlayerInputCommand(tick, playerIndex, (sbyte)mx, (sbyte)my, false);
+            }
+        }
+
+        [UnitySetUp]
+        public IEnumerator SetUp()
+        {
+            Time.timeScale = 1f;
+            _savePath = Path.Combine(Path.GetTempPath(), "bic_death_" + System.Guid.NewGuid().ToString("N") + ".json");
+            SaveService.OverridePath = _savePath;
+
+            SceneManager.LoadScene("Boot");
+            yield return null;
+            yield return null;
+            Assert.IsNotNull(LevelController.Instance);
+        }
+
+        [UnityTearDown]
+        public IEnumerator TearDown()
+        {
+            Time.timeScale = 1f;
+            yield return null;
+            SaveService.OverridePath = null;
+            if (File.Exists(_savePath)) File.Delete(_savePath);
+            yield return null;
+        }
+
+        private static IEnumerator EnterLevel(int index)
+        {
+            LevelController old = LevelController.Instance;
+            old.Events.Publish(new GameRequestEvent(GameRequestType.StartGame, "test"));
+            old.Events.Publish(new GameRequestEvent(GameRequestType.StartLevel, "test", index));
+            for (int i = 0; i < 10 && ReferenceEquals(LevelController.Instance, old); i++)
+                yield return null;
+            yield return null;
+            Assert.AreEqual(GameState.Playing, LevelController.Instance.CurrentState);
+        }
+
+        private static EnemyAI NearestEnemy(LevelController lc, Vector3 pos)
+        {
+            EnemyAI best = null;
+            float bestDist = float.MaxValue;
+            if (lc.Enemies == null) return null;
+            foreach (EnemyAI e in lc.Enemies)
+            {
+                if (e == null) continue;
+                float d = (e.LogicPosition - pos).sqrMagnitude;
+                if (d < bestDist) { bestDist = d; best = e; }
+            }
+            return best;
+        }
+
+        /// <summary>驱动玩家主动靠近敌人，直到自然触碰触发死亡状态。</summary>
+        private static void DriveUntilDefeat(LevelController lc, out PlayerController victim, out EnemyAI crusher)
+        {
+            lc.SetInputSource(0, new ChaseInputSource());
+            victim = lc.Player;
+            for (int tick = 0; tick < 900 && lc.IsPlaying && !lc.IsDefeatPending; tick++)
+                lc.RunTick(tick);
+            Assert.IsTrue(lc.IsDefeatPending, "应在限定 tick 内被敌人碰到并碾扁");
+            Assert.IsTrue(victim.IsDead, "被碰到的玩家应进入死亡状态");
+            crusher = NearestEnemy(lc, victim.LogicPosition);
+            Assert.IsNotNull(crusher);
+        }
+
+        [UnityTest]
+        public IEnumerator EnemyTouchesPlayer_PlayerBecomesFlatDisc_AndResultAfterCrush()
+        {
+            yield return EnterLevel(0);
+            var lc = LevelController.Instance;
+
+            bool finished = false;
+            LevelFinishedEvent captured = default(LevelFinishedEvent);
+            lc.Events.Subscribe<LevelFinishedEvent>(e => { finished = true; captured = e; });
+
+            DriveUntilDefeat(lc, out PlayerController victim, out EnemyAI crusher);
+
+            Assert.IsFalse(victim.InputEnabled, "死亡后应关掉输入");
+            Assert.LessOrEqual(victim.transform.localScale.y, 0.1f, "死亡后应压扁成扁盘");
+            Assert.GreaterOrEqual(victim.transform.localScale.x, 0.9f, "扁盘应摊开（横向）");
+            Assert.GreaterOrEqual(victim.transform.localScale.z, 0.9f, "扁盘应摊开（纵向）");
+            Vector3 deadPos = victim.transform.localPosition;
+            Assert.AreEqual(GameState.Playing, lc.CurrentState, "碾压窗口内仍在游玩态，给玩家看到碾过过程");
+            Assert.IsFalse(finished, "碾压窗口内不应立即弹结算");
+            Assert.IsNotNull(crusher);
+
+            for (int i = 0; i < 120 && lc.CurrentState == GameState.Playing; i++)
+                lc.RunTick(1000 + i);
+
+            Assert.AreEqual(GameState.Result, lc.CurrentState, "碾压结束应进入失败结算");
+            Assert.IsTrue(finished);
+            Assert.IsFalse(captured.Win, "被碾死应为失败结算");
+            Assert.AreEqual(deadPos, victim.transform.localPosition, "扁盘应留在原地不被移动");
+            Assert.IsTrue(victim.IsDead);
+        }
+
+        [UnityTest]
+        public IEnumerator Enemy_CrushesOverFlattenedPlayer_AndKeepsMoving()
+        {
+            yield return EnterLevel(0);
+            var lc = LevelController.Instance;
+            DriveUntilDefeat(lc, out PlayerController victim, out EnemyAI crusher);
+
+            Assert.IsTrue(crusher.IsCrushing, "抓到人的敌人应进入连续碾压迈步");
+            Vector3 deadPos = victim.LogicPosition;
+            float minDist = float.MaxValue;
+            var visited = new HashSet<Vector2Int> { crusher.Cell };
+
+            for (int i = 0; i < 45 && lc.IsPlaying; i++)
+            {
+                lc.RunTick(2000 + i);
+                visited.Add(crusher.Cell);
+                Vector3 ep = crusher.LogicPosition;
+                float dx = ep.x - deadPos.x;
+                float dz = ep.z - deadPos.z;
+                minDist = Mathf.Min(minDist, Mathf.Sqrt(dx * dx + dz * dz));
+            }
+
+            Assert.Less(minDist, 0.6f, "敌人应实际碾过死者所在位置");
+            Assert.GreaterOrEqual(visited.Count, 2, "碾压期间敌人应继续前进，而不是停在死者身上");
+            Assert.AreEqual(deadPos, victim.transform.localPosition, "扁盘不应被推移");
+        }
+
+        [UnityTest]
+        public IEnumerator DeadPlayer_StopsMoving_AndNoLongerBlocksActorsOrIce()
+        {
+            yield return EnterLevel(0);
+            var lc = LevelController.Instance;
+            PlayerController player = lc.Player;
+
+            // 直接让离得最远的敌人触发抓人：此时敌人不在死者格，便于确定性验证死亡状态与占位语义
+            lc.OnEnemyEnteredCell(player.Cell, lc.Enemies[0]);
+            Assert.IsTrue(player.IsDead);
+
+            Vector3 deadPos = player.transform.localPosition;
+            Assert.IsFalse(player.TryStep(new Vector2Int(1, 0)), "死者不能迈步");
+            Assert.IsFalse(player.TryStep(new Vector2Int(0, 1)), "死者不能迈步（任意方向）");
+            player.ConsumeCommand(new PlayerInputCommand(999, 0, 1, 0, false));
+            player.AdvanceTick(1f);
+            Assert.AreEqual(deadPos, player.transform.localPosition, "死者停在原地不受输入/tick 影响");
+            Assert.IsFalse(lc.IsCellOccupiedByOtherPlayer(player.Cell, null), "死者不再当作活角色挡其他玩家");
+
+            // 死者不再挡冰墙射线：从相邻可走格朝死者格造冰
+            Vector2Int from = Vector2Int.zero;
+            Vector2Int dir = Vector2Int.zero;
+            foreach (Vector2Int d in new[] { new Vector2Int(1, 0), new Vector2Int(-1, 0), new Vector2Int(0, 1), new Vector2Int(0, -1) })
+            {
+                Vector2Int candidate = player.Cell - d;
+                if (!lc.Grid.IsWalkable(candidate) || lc.Grid.IsIce(candidate)) continue;
+                bool enemyThere = false;
+                foreach (EnemyAI e in lc.Enemies)
+                    if (e != null && e.Occupies(candidate)) enemyThere = true;
+                if (enemyThere) continue;
+                from = candidate;
+                dir = d;
+                break;
+            }
+            Assert.AreNotEqual(Vector2Int.zero, dir, "死者格周围应找到可造冰的相邻格");
+            IceActionResult built = lc.UseIceAction(from, dir);
+            Assert.AreEqual(IceActionType.Build, built.Type, "死者不再挡冰墙射线");
+            Assert.IsTrue(built.Cells.Contains(player.Cell), "冰墙应能覆盖死者所在格");
+            Assert.IsTrue(lc.Grid.IsIce(player.Cell));
+            yield return null;
+        }
+    }
+}

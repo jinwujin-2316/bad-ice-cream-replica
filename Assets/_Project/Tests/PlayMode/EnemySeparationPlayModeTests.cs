@@ -10,10 +10,10 @@ using UnityEngine.TestTools;
 namespace BadIceCream.Tests
 {
     /// <summary>
-    /// 功能扩展 v9（敌人相互识别不重叠 + 冰墙按视觉格判定）PlayMode 测试：
+    /// 功能扩展 v9（敌人相互识别不重叠）PlayMode 测试：
     ///   · 各关初始敌人生成互不重叠；
-    ///   · 多敌人跑大量逻辑 tick 始终不占同一格（移动期间起点+目标都算占）；
-    ///   · 敌人刚起步、视觉还在旧格时造冰：冰墙可以正常生成并穿过敌人预定目标格，敌人被挡回起点格不穿模。
+    ///   · 多敌人跑大量逻辑 tick 始终不占同一格（移动期间起点+目标都算占）。
+    /// 注：v9.1 已回退冰墙按视觉格判定，冰墙仍按 EnemyAI.Cell 占位。
     /// </summary>
     public class EnemySeparationPlayModeTests
     {
@@ -113,59 +113,6 @@ namespace BadIceCream.Tests
                 AssertNoEnemyOverlap(lc.Enemies, $"第 {ticks} tick");
             }
             Assert.GreaterOrEqual(ticks, 30, "应在被抓前至少推进 30 个逻辑 tick 进行验证");
-        }
-
-        [UnityTest]
-        public IEnumerator IceWall_DuringEnemyMove_BuildsAndBlocksEnemyBack()
-        {
-            yield return EnterLevel(0);
-            var lc = LevelController.Instance;
-
-            EnemyAI moving = null;
-            Vector2Int dir = Vector2Int.zero;       // 敌人移动方向 origin → target
-            Vector2Int from = Vector2Int.zero;      // 玩家造冰起点（target 前进方向那一格）
-            Vector2Int origin = Vector2Int.zero;
-
-            // 推进直到某个敌人刚开始移动（视觉还在起点格、目标格已预定），且目标格前方有空地可从正面造冰
-            for (int tick = 0; tick < 300 && moving == null; tick++)
-            {
-                lc.RunTick(tick);
-                if (!lc.IsPlaying) break;
-                foreach (EnemyAI e in lc.Enemies)
-                {
-                    if (e == null || !e.IsMoving || e.VisualCell != e.OriginCell || e.Cell == e.OriginCell) continue;
-                    Vector2Int d = e.Cell - e.OriginCell;
-                    Vector2Int f = e.Cell + d;
-                    bool occupied = false;
-                    foreach (PlayerController p in lc.Players)
-                        if (p != null && (p.Cell == f || p.Cell == e.Cell)) occupied = true;
-                    foreach (EnemyAI other in lc.Enemies)
-                        if (other != null && !ReferenceEquals(other, e) && other.VisualCell == e.Cell) occupied = true;
-                    if (!lc.Grid.IsWalkable(f) || lc.Grid.IsIce(e.Cell) || occupied) continue;
-
-                    moving = e;
-                    dir = d;
-                    origin = e.OriginCell;
-                    from = f;
-                    break;
-                }
-            }
-
-            Assert.IsNotNull(moving, "应能找到刚起步、视觉仍在起点格的敌人");
-            Vector2Int target = moving.Cell;
-            Assert.AreEqual(origin + dir, target);
-            Assert.AreEqual(origin, moving.VisualCell, "起步瞬间视觉格应是起点格");
-
-            // 旧规则把 target 当占位 → 从正面朝敌人造冰会停在 target 前（front 被占 → None）；
-            // 新规则按视觉格判定 → target 尚空，冰墙正常生成并把敌人挡回起点格
-            IceActionResult built = lc.UseIceAction(from, -dir);
-            Assert.AreEqual(IceActionType.Build, built.Type, "敌人移动瞬间从正面也应能造冰");
-            Assert.AreEqual(target, built.Cells[0], "冰墙第一格应是敌人正在进入的目标格");
-            Assert.IsTrue(lc.Grid.IsIce(target), "目标格应生成冰层");
-            Assert.IsFalse(built.Cells.Contains(origin), "冰墙不应盖住敌人视觉所在的起点格");
-            Assert.AreEqual(origin, moving.Cell, "被冰挡住的敌人应退回起点格，不能卡进冰里");
-            Assert.AreEqual(origin, moving.VisualCell);
-            AssertNoEnemyOverlap(lc.Enemies, "被冰挡回后");
         }
     }
 }

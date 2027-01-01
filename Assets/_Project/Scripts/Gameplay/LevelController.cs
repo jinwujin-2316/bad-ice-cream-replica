@@ -22,6 +22,8 @@ namespace BadIceCream
     ///      IInputSource（本地 = KeyboardInputSource），每 tick 轮询得到 PlayerInputCommand 后应用到对应玩家；
     ///      支持本地同屏 2 人（Players 列表 + 'Q' 出生点），每名玩家独立冰技能冷却、互相挡路。
     ///      将来联网只需把某个槽位的输入源换成网络来源（NetworkInputSource），规则层不用改。
+    ///   9. 功能扩展 v10：玩家被敌人碰到后进入死亡状态（压扁成扁盘留在原地），敌人继续碾过死者
+    ///      （deathCrushDuration 秒）再进入失败结算。
     /// </summary>
     public sealed class LevelController : MonoBehaviour
     {
@@ -107,6 +109,12 @@ namespace BadIceCream
         private GameEventBus _events;
         private SaveData _save;
         private int _sessionPlayerCount = 1;
+        // v10：玩家已被碾扁，正在让敌人碾过死者；窗口结束再进失败结算
+        private bool _defeatPending;
+        private float _defeatCrushRemaining;
+
+        /// <summary>是否有玩家已死亡、正在播放「敌人碾过」窗口。</summary>
+        public bool IsDefeatPending => _defeatPending;
         private Material _floorLightMat;
         private Material _floorDarkMat;
         private Material _wallMat;
@@ -227,6 +235,19 @@ namespace BadIceCream
                 if (!IsPlaying) return;
             }
 
+            // v10：已有人被碾扁 → 只推进敌人碾过死者（上面已推进），窗口结束再进失败结算；
+            //      这期间不再采样输入、不再吃水果、不再重复抓人判定
+            if (_defeatPending)
+            {
+                _defeatCrushRemaining -= dt;
+                if (_defeatCrushRemaining <= 0f)
+                {
+                    Debug.Log("[Level] 碾压结束 —— 失败！");
+                    FinishLevel(false);
+                }
+                return;
+            }
+
             // 2) 输入：每个玩家槽位从自己的输入源取一个命令 → 应用到对应玩家（只可能改到自己）
             for (int i = 0; i < _players.Count; i++)
             {
@@ -270,32 +291,41 @@ namespace BadIceCream
                 Debug.Log(_events.DumpRecentTrace(20));
         }
 
-        /// <summary>连续碰撞检查：任一玩家与任一敌人的逻辑平面距离 &lt; CatchDistance → 抓获（任一玩家被抓即本局失败）。</summary>
+        /// <summary>连续碰撞检查：任一存活玩家与任一敌人的逻辑平面距离 &lt; CatchDistance → 碾死（任一玩家被抓即本局失败）。</summary>
         private void CheckCatchDistance()
         {
-            if (!IsPlaying || Enemies == null) return;
+            if (!IsPlaying || _defeatPending || Enemies == null) return;
 
             for (int p = 0; p < _players.Count; p++)
             {
                 PlayerController player = _players[p];
-                if (player == null) continue;
+                if (player == null || player.IsDead) continue;
 
-                Vector3 playerPos = player.LogicPosition;
-                for (int e = 0; e < Enemies.Length; e++)
+                EnemyAI touching = FindTouchingEnemy(player);
+                if (touching != null)
                 {
-                    EnemyAI enemy = Enemies[e];
-                    if (enemy == null) continue;
-
-                    Vector3 enemyPos = enemy.LogicPosition;
-                    float dx = playerPos.x - enemyPos.x;
-                    float dz = playerPos.z - enemyPos.z;
-                    if (dx * dx + dz * dz < CatchDistance * CatchDistance)
-                    {
-                        OnPlayerCaught();
-                        return;
-                    }
+                    OnPlayerCaught(player, touching);
+                    return;
                 }
             }
+        }
+
+        /// <summary>找出当前与 player 身体重叠的敌人（用逻辑位置，不看渲染插值）。</summary>
+        private EnemyAI FindTouchingEnemy(PlayerController player)
+        {
+            if (player == null || Enemies == null) return null;
+            Vector3 playerPos = player.LogicPosition;
+            for (int e = 0; e < Enemies.Length; e++)
+            {
+                EnemyAI enemy = Enemies[e];
+                if (enemy == null) continue;
+
+                Vector3 enemyPos = enemy.LogicPosition;
+                float dx = playerPos.x - enemyPos.x;
+                float dz = playerPos.z - enemyPos.z;
+                if (dx * dx + dz * dz < CatchDistance * CatchDistance) return enemy;
+            }
+            return null;
         }
 
         // ---------- 流程：请求 → 状态机 → 事件 ----------
@@ -698,10 +728,10 @@ namespace BadIceCream
             return false;
         }
 
-        /// <summary>水果移动到某格后通知：若任一玩家在那一格（水果撞上玩家）就被吃掉。</summary>
+        /// <summary>水果移动到某格后通知：若任一存活玩家在那一格（水果撞上玩家）就被吃掉。</summary>
         public void OnFruitEnteredCell(Vector2Int cell, Fruit fruit)
         {
-            if (!IsPlaying || fruit == null) return;
+            if (!IsPlaying || _defeatPending || fruit == null) return;
             if (IsCellOccupiedByPlayer(cell)) CollectFruitAt(cell);
         }
 
@@ -762,43 +792,20 @@ namespace BadIceCream
                         SpawnIceBlock(cell, buildIndex++ * IceStaggerSeconds, freezesFruit);
                         if (freezesFruit) frozen++;
                     }
-                    // v9：冰墙覆盖了「敌人正在进入、视觉还在旧半段」的目标格 → 把敌人平滑挡回起点格，
-                    //     避免敌人卡进冰里；眼睛看到的敌人位置与冰墙判定因此始终一致
-                    int blockedEnemies = 0;
-                    if (Enemies != null)
-                    {
-                        foreach (EnemyAI enemy in Enemies)
-                        {
-                            if (enemy == null || !enemy.IsMoving || enemy.VisualCell == enemy.Cell) continue;
-                            Vector2Int entering = enemy.Cell;
-                            for (int i = 0; i < result.Cells.Count; i++)
-                            {
-                                if (result.Cells[i] != entering) continue;
-                                enemy.BlockByIce();
-                                blockedEnemies++;
-                                Debug.Log($"[Enemy] ({entering.x}, {entering.y}) 被新冰墙挡回起点格");
-                                break;
-                            }
-                        }
-                    }
-                    Debug.Log($"[Ice] 生成冰墙 {result.Cells.Count} 格（冰冻水果 {frozen} 个，挡回敌人 {blockedEnemies} 个，从 ({result.Cells[0].x}, {result.Cells[0].y}) 起）");
+                    Debug.Log($"[Ice] 生成冰墙 {result.Cells.Count} 格（冰冻水果 {frozen} 个，从 ({result.Cells[0].x}, {result.Cells[0].y}) 起）");
                     break;
             }
             return result;
         }
 
-        /// <summary>
-        /// 某格是否被玩家 / 敌人占据（造冰射线遇到它们要停在前面，不能把角色盖进冰里）。
-        /// v9：敌人按 VisualCell（视觉所在格）判定，与玩家看到的位置一致——
-        /// 不再因敌人「刚起步 Target 已更新」或「刚走完视觉还在旧格」而在移动瞬间莫名造不出冰。
-        /// </summary>
+        /// <summary>某格是否被玩家 / 敌人占据（造冰射线遇到它们要停在前面，不能把角色盖进冰里）。</summary>
         private bool IsCellOccupiedByActor(Vector2Int cell)
         {
             if (IsCellOccupiedByPlayer(cell)) return true;
             if (Enemies != null)
             {
                 foreach (EnemyAI enemy in Enemies)
-                    if (enemy != null && enemy.VisualCell == cell) return true;
+                    if (enemy != null && enemy.Cell == cell) return true;
             }
             return false;
         }
@@ -811,18 +818,19 @@ namespace BadIceCream
             return false;
         }
 
+        /// <summary>该格是否被「存活玩家」占着（v10：压扁的死者不再挡冰墙 / 吃水果 / 抓人）。</summary>
         private bool IsCellOccupiedByPlayer(Vector2Int cell)
         {
             for (int i = 0; i < _players.Count; i++)
-                if (_players[i] != null && _players[i].Cell == cell) return true;
+                if (_players[i] != null && !_players[i].IsDead && _players[i].Cell == cell) return true;
             return false;
         }
 
-        /// <summary>功能扩展 v7：该格是否被「另一名玩家」占着（玩家之间互相挡路，不能叠在同一格）。</summary>
+        /// <summary>功能扩展 v7：该格是否被「另一名存活玩家」占着（玩家之间互相挡路，不能叠在同一格）。</summary>
         public bool IsCellOccupiedByOtherPlayer(Vector2Int cell, PlayerController self)
         {
             for (int i = 0; i < _players.Count; i++)
-                if (!ReferenceEquals(_players[i], self) && _players[i] != null && _players[i].Cell == cell) return true;
+                if (!ReferenceEquals(_players[i], self) && _players[i] != null && !_players[i].IsDead && _players[i].Cell == cell) return true;
             return false;
         }
 
@@ -884,7 +892,7 @@ namespace BadIceCream
 
         public void OnPlayerEnteredCell(Vector2Int cell, PlayerController player)
         {
-            if (!IsPlaying) return;
+            if (!IsPlaying || _defeatPending || player == null || player.IsDead) return;
 
             CollectFruitAt(cell);
             if (!IsPlaying) return;
@@ -895,7 +903,7 @@ namespace BadIceCream
                 {
                     if (enemy != null && enemy.Cell == cell)
                     {
-                        OnPlayerCaught();
+                        OnPlayerCaught(player, enemy);
                         return;
                     }
                 }
@@ -904,12 +912,21 @@ namespace BadIceCream
 
         public void OnEnemyEnteredCell(Vector2Int cell, EnemyAI enemy)
         {
-            if (!IsPlaying) return;
-            if (IsCellOccupiedByPlayer(cell)) OnPlayerCaught();
+            if (!IsPlaying || _defeatPending || enemy == null) return;
+            PlayerController victim = LivePlayerAt(cell);
+            if (victim != null) OnPlayerCaught(victim, enemy);
+        }
+
+        private PlayerController LivePlayerAt(Vector2Int cell)
+        {
+            for (int i = 0; i < _players.Count; i++)
+                if (_players[i] != null && !_players[i].IsDead && _players[i].Cell == cell) return _players[i];
+            return null;
         }
 
         private void CollectFruitAt(Vector2Int cell)
         {
+            if (_defeatPending) return;
             for (int i = _fruits.Count - 1; i >= 0; i--)
             {
                 if (_fruits[i].Cell != cell || _fruits[i].IsFrozen) continue; // 冰封水果必须先破冰才能吃
@@ -935,11 +952,56 @@ namespace BadIceCream
             }
         }
 
+        /// <summary>兼容旧同步判负入口（直接结算，不播碾压）；真实抓人走 OnPlayerCaught(victim, crusher)。</summary>
         public void OnPlayerCaught()
         {
             if (!IsPlaying) return;
-            Debug.Log("[Level] 有玩家被敌人抓到 —— 失败！");
+            Debug.Log("[Level] 本局判负 —— 失败！");
             FinishLevel(false);
+        }
+
+        /// <summary>
+        /// 真实抓人：把接触到的存活玩家压扁成扁盘留在原地，让抓人的敌人沿方向连续碾过（BeginCrush），
+        /// 并暂停输入 / 吃水果 / 重复抓人；deathCrushDuration 秒后进入失败结算。
+        /// </summary>
+        private void OnPlayerCaught(PlayerController victim, EnemyAI crusher)
+        {
+            if (!IsPlaying || _defeatPending || victim == null) return;
+
+            victim.Die();
+            for (int p = 0; p < _players.Count; p++)
+            {
+                PlayerController other = _players[p];
+                if (other == null || other.IsDead || ReferenceEquals(other, victim)) continue;
+                if (FindTouchingEnemy(other) != null) other.Die();
+            }
+
+            if (crusher != null) crusher.BeginCrush(ChooseCrushDirection(crusher, victim));
+
+            _defeatPending = true;
+            _defeatCrushRemaining = config != null ? config.deathCrushDuration : 0.45f;
+            for (int i = 0; i < _players.Count; i++)
+                if (_players[i] != null) _players[i].InputEnabled = false;
+
+            Debug.Log("[Level] 有玩家被敌人碾扁 —— 失败！");
+        }
+
+        /// <summary>碾压方向：优先沿敌人正在迈步的方向，否则朝死者所在格的主轴方向，最后回退上一次迈步方向。</summary>
+        private static Vector2Int ChooseCrushDirection(EnemyAI crusher, PlayerController victim)
+        {
+            if (crusher.IsMoving && crusher.Cell != crusher.OriginCell)
+                return crusher.Cell - crusher.OriginCell;
+            if (victim != null)
+            {
+                Vector2Int delta = victim.Cell - crusher.Cell;
+                if (delta != Vector2Int.zero)
+                {
+                    if (Mathf.Abs(delta.x) >= Mathf.Abs(delta.y))
+                        return new Vector2Int((int)Mathf.Sign(delta.x), 0);
+                    return new Vector2Int(0, (int)Mathf.Sign(delta.y));
+                }
+            }
+            return crusher.LastDirection != Vector2Int.zero ? crusher.LastDirection : new Vector2Int(1, 0);
         }
 
         private void FinishLevel(bool win)

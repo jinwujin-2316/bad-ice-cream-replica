@@ -1304,3 +1304,42 @@
 ### 四、下一步 / 联机接口
 - `EnemyCells` 与 `VisualCell` 都是纯逻辑数据，权威端在 `RunTick` 内按同一套顺序推进即可在联机端复现「敌人不重叠 + 冰墙视觉格判定」；快照只需同步 `Cell` / `OriginCell` / 补间进度 `_elapsed`
 - 后续若敌人数量显著增大，BFS 逐敌调用可换成共享距离场（当前 4 敌人规模下 19–31 µs/次，基准已证明无需优化）
+
+---
+
+## 2027-01-01 · [功能扩展 v9.1 + v10 待运行验证] 回退冰墙视觉格判定 + 角色死亡扁盘与敌人碾过
+
+**需求（用户反馈）**：
+1. 退回过一次是因为「冰墙按敌人视觉格判定」没改好：回退那部分代码，只保留「敌人相互识别、不重叠」这一个任务；
+2. 添加角色死亡状态，死亡后变成一个被压扁的扁盘留在原地；
+3. 敌人触碰到角色后会碾过角色。
+
+### 一、原理
+- **v9.1 回退边界**：v9（`49c0a91`）把两个独立改动混在一个提交里。回退的只是「冰墙视觉格判定」：删掉 `EnemyAI.VisualCell` / `BlockByIce`，`LevelController.IsCellOccupiedByActor` 与 `UseIceAction` Build 分支恢复按 `EnemyAI.Cell` 占位（不再挡回敌人），`IceMechanicTests.IsOccupied` 同步回到 `Cell`，删除 `EnemySeparationPlayModeTests` 的视觉格用例。保留的敌人相互识别部分：生成跨来源去重、`EnemyBrainContext.EnemyCells` / `IsBlockedByEnemy`、BFS 与巡逻可选 `blocked`、三个 Brain 避让、`EnemyAI.OriginCell` / `Occupies`（移动中同时占起终点，敌人之间绝不重叠）、`IsBlockedByActorForFruit` 用 `Occupies`、`LevelValidator` 的 `'E'` 重叠校验。
+- **v10 死亡状态**：把「被抓」从瞬间切结算拆成两阶段。玩家接触敌人时 `PlayerController.Die()` 冻结当前逻辑位置（可在补间中途），把胶囊缩放从 `0.62×0.56×0.62` 压成 `0.95×0.06×0.95` 的扁盘贴地留在原地，并关掉 `InputEnabled`、停止 `_moving`/冷却/面向/迈步；`IsDead` 为纯逻辑标志，所有活角色占位查询（`IsCellOccupiedByPlayer` / `IsCellOccupiedByOtherPlayer`）与敌人 `PlayerCells` 均跳过死者，因此扁盘只是留在场景里的表现，不再挡冰墙、吃水果或被继续追击。
+- **v10 敌人碾过**：抓人的敌人由 `BeginCrush(dir)` 进入连续迈步（默认 2 步），方向优先取它正在迈步的方向，否则朝死者格主轴，最后回退 `LastDirection`；碾压迈步绕过 Brain（但依然遵守网格可走与其它敌人占位），走完一步不等常规 `stepInterval` 立刻迈下一步，撞墙/冰/同伴才结束碾压回归 Brain。玩家死亡后进入 `deathCrushDuration=0.6s` 的碾压窗口：只推进实体逻辑，不再采样输入、吃水果或重复抓人，窗口结束才 `FinishLevel(false)` 弹结算。这样玩家能亲眼看到「压扁 + 敌人从身上碾过去」，再进入失败界面。
+- **兼容入口**：无参 `OnPlayerCaught()` 保留旧同步判负语义（直接结算），真实抓人走私有 `OnPlayerCaught(victim, crusher)`；`RunTick` 保持 public 供测试与联机权威端使用。
+
+### 二、代码对应
+| 文件 | 对应原理 |
+| --- | --- |
+| `Gameplay/EnemyAI.cs` | 移除 `VisualCell`/`BlockByIce`；保留 `OriginCell`/`Occupies`；新增 `LastDirection`/`IsCrushing`/`BeginCrush`；`AdvanceTick` 碾压中走完补间立即续步；`TryStep` 先判碾压强制步再交回 Brain，玩家目标跳过 `IsDead` |
+| `Gameplay/PlayerController.cs` | 新增 `IsDead`/`Die()`（扁盘缩放与贴地位置）、`LiveScale`/`DeadDiscScale`；`AdvanceTick`/`ConsumeCommand`/`TryStep`/`Face`/`StartIceCooldown` 全加死亡守卫；`LogicPosition` 死亡时返回扁盘位置 |
+| `Gameplay/LevelController.cs` | `IsCellOccupiedByActor` 回到 `enemy.Cell`、`UseIceAction` 去掉 `BlockByIce` 挡回；新增 `FindTouchingEnemy`/`ChooseCrushDirection`/`LivePlayerAt`/`OnPlayerCaught(victim, crusher)` 与 `_defeatPending`/`_defeatCrushRemaining`/`IsDefeatPending`；`RunTick` 加碾压窗口分支；`OnPlayerEnteredCell`/`OnEnemyEnteredCell`/`OnFruitEnteredCell`/`CollectFruitAt`/占位查询跳过死者 |
+| `Config/SO_GameConfig.cs` + `.asset` | 新增 `deathCrushDuration = 0.6`（碾压窗口秒数） |
+| `Config/LevelValidator.cs` | 校验 `deathCrushDuration >= 0.05` |
+| `Tests/EditMode/LevelValidatorTests.cs` | +1：过小报 `deathCrushDuration 不能小于 0.05` |
+| `Tests/PlayMode/EnemySeparationPlayModeTests.cs` | 删除视觉格用例（3→2），更新类注释 |
+| `Tests/PlayMode/IceMechanicTests.cs` | `IsOccupied` 敌人回到 `Cell` |
+| `Tests/PlayMode/LocalCoopTests.cs` | `AnyPlayerCaught` 用例改为断言 P2 死亡压扁、碾压窗口后再结算、扁盘留在原地 |
+| `Tests/PlayMode/PlayerDeathTests.cs`（新） | 3 例：自然触碰 → 扁盘 + 窗口后失败结算；敌人实际碾过死者并继续前进；死者停响应输入/tick、不再挡其他玩家与冰墙射线 |
+
+### 三、验证
+- [x] Roslyn `%TEMP%/bic_check.sh`：exit 0（0 error / 0 warning）
+- [x] Unity 批处理（不加 `-quit`）：EditMode **197/197**、PlayMode **34/34**（合计 **231**）全绿，XML start-time 已刷新
+- [x] 踩坑：PlayMode 首轮 3 处失败——① 扁盘贴地后 `y` 从 0 变 0.06，旧断言直接比 `Vector3`；② `deathCrushDuration=0.45s` 只够敌人完成当前补间 + 1 步碾压，调到 0.6s；③ 死亡占位用例在驱动玩家靠近时被自然抓捕抢先触发，改为开局直接触发抓人保证确定性。均已修正并全绿
+- [ ] **待用户手动验收（Boot → Play）**：第 1 关故意撞上敌人 → 角色被压扁成扁盘留在原地、敌人从上面碾过继续走、随后弹失败结算；按 R 重来角色恢复；第 4 关多敌人仍互不重叠；朝水果造冰仍冻住并继续向前生成
+
+### 四、下一步 / 联机接口
+- 死亡与碾压都是纯逻辑字段：`PlayerController.IsDead` + 扁盘变换、`EnemyAI.IsCrushing`/`LastDirection`、`LevelController.IsDefeatPending`/`_defeatCrushRemaining`。联机权威端在 `RunTick` 内按同一顺序推进即可复现；快照同步 `IsDead`、死者位置、`Cell`/`OriginCell`/`_elapsed` 与 `_defeatCrushRemaining`
+- 若后续要「压扁动画」而非瞬时压扁，可把 `Die()` 的 scale 切换改由 tick 插值，规则层 `IsDead` 不受影响

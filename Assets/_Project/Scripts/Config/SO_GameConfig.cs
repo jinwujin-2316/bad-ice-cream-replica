@@ -49,6 +49,10 @@ namespace BadIceCream
         [Tooltip("两次破冰/造冰之间的最短间隔（秒），防止按住空格连续触发")]
         [Min(0f)] public float iceActionCooldown = 0.2f;
 
+        [Header("死亡碾压（功能扩展 v10）")]
+        [Tooltip("玩家被敌人碾扁后，敌人继续碾过扁盘、再进入失败结算的时间（秒）")]
+        [Min(0.05f)] public float deathCrushDuration = 0.6f;
+
         [Header("得分")]
         [Tooltip("吃到 1 个水果的得分")]
         [Min(0)] public int scorePerFruit = 100;

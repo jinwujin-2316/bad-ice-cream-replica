@@ -303,6 +303,13 @@ namespace BadIceCream.Tests
         }
 
         [Test]
+        public void DeathCrushDuration_TooSmall_Reports()
+        {
+            _config.deathCrushDuration = 0.01f;
+            AssertHasError(LevelValidator.Validate(_config), "deathCrushDuration 不能小于 0.05");
+        }
+
+        [Test]
         public void MissingDefaultFruit_Reports()
         {
             _config.defaultFruit = null;
