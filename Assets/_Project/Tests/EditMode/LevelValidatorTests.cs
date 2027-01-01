@@ -283,6 +283,14 @@ namespace BadIceCream.Tests
         }
 
         [Test]
+        public void EnemySpawn_OverlapsMapE_Reports()
+        {
+            // GoodGrid 的 'E' 在 (5,3)（第 4 行第 6 列）
+            _level.enemySpawns = new[] { new EnemySpawn { enemy = _enemy, x = 5, y = 3 } };
+            AssertHasError(LevelValidator.Validate(_config), "与地图 'E' 敌人出生点重叠");
+        }
+
+        [Test]
         public void EnemyConfig_ChargeParams_Reports()
         {
             _enemy.chargeCells = 0;

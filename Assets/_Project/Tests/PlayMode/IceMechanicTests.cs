@@ -62,7 +62,7 @@ namespace BadIceCream.Tests
             foreach (PlayerController player in lc.Players)
                 if (player != null && player.Cell == cell) return true;
             foreach (EnemyAI enemy in lc.Enemies)
-                if (enemy != null && enemy.Cell == cell) return true;
+                if (enemy != null && enemy.VisualCell == cell) return true;
             return false;
         }
 

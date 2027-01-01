@@ -43,7 +43,7 @@ namespace BadIceCream
                 bool inRange = _aggroRange <= 0 || Manhattan(ctx.Cell, target) <= _aggroRange;
                 if (inRange)
                 {
-                    Vector2Int? chase = GridPathfinder.FindNextStep(ctx.Grid, ctx.Cell, target);
+                    Vector2Int? chase = GridPathfinder.FindNextStep(ctx.Grid, ctx.Cell, target, ctx.IsBlockedByEnemy);
                     if (chase != null)
                     {
                         _chasing = true;
@@ -54,7 +54,7 @@ namespace BadIceCream
             }
 
             _chasing = false;
-            return PatrolRules.NextStep(ctx.Grid, ctx.Cell, ref _patrol);
+            return PatrolRules.NextStep(ctx.Grid, ctx.Cell, ref _patrol, ctx.IsBlockedByEnemy);
         }
 
         public void Reset()

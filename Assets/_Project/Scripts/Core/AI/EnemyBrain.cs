@@ -7,6 +7,8 @@ namespace BadIceCream
     /// 敌人走一步时能看到的只读上下文。
     /// 功能扩展 v7：除单个 PlayerCell 外，新增 PlayerCells（全部玩家槽位的格子，顺序稳定）——
     /// 敌人由「只知道一个玩家」变成「知道所有玩家」，由 Brain 决定追谁 / 看见谁冲谁。
+    /// 功能扩展 v9：新增 EnemyCells（其它敌人当前占据的格子，含移动中的起点与目标格）——
+    /// 敌人之间互相识别，寻路/巡逻绕开同伴，不叠在同一格。
     /// </summary>
     public readonly struct EnemyBrainContext
     {
@@ -19,25 +21,32 @@ namespace BadIceCream
         /// <summary>全部玩家的格子（按玩家槽位顺序）。</summary>
         public readonly Vector2Int[] PlayerCells;
 
+        /// <summary>其它敌人占据的格子（v9；可为空，空表示没有其它敌人）。</summary>
+        public readonly Vector2Int[] EnemyCells;
+
         public readonly SO_EnemyConfig Config;
 
-        /// <summary>单玩家构造（兼容旧调用 / 旧测试）：PlayerCells 只有这一个玩家。</summary>
+        /// <summary>单玩家构造（兼容旧调用 / 旧测试）：PlayerCells 只有这一个玩家，无其它敌人。</summary>
         public EnemyBrainContext(LevelGrid grid, Vector2Int cell, Vector2Int playerCell, SO_EnemyConfig config)
+            : this(grid, cell, new[] { playerCell }, config, null)
         {
-            Grid = grid;
-            Cell = cell;
-            Config = config;
-            PlayerCells = new[] { playerCell };
-            PlayerCell = playerCell;
         }
 
         /// <summary>多玩家构造（功能扩展 v7）：PlayerCell 自动取离敌人最近的那一个（曼哈顿距离）。</summary>
         public EnemyBrainContext(LevelGrid grid, Vector2Int cell, Vector2Int[] playerCells, SO_EnemyConfig config)
+            : this(grid, cell, playerCells, config, null)
+        {
+        }
+
+        /// <summary>v9 完整构造：带其它敌人的占位格，敌人之间不再重叠。</summary>
+        public EnemyBrainContext(LevelGrid grid, Vector2Int cell, Vector2Int[] playerCells, SO_EnemyConfig config,
+            Vector2Int[] enemyCells)
         {
             Grid = grid;
             Cell = cell;
             Config = config;
             PlayerCells = playerCells ?? Array.Empty<Vector2Int>();
+            EnemyCells = enemyCells ?? Array.Empty<Vector2Int>();
             PlayerCell = cell;
 
             int best = int.MaxValue;
@@ -53,6 +62,15 @@ namespace BadIceCream
         }
 
         public bool HasPlayers => PlayerCells != null && PlayerCells.Length > 0;
+
+        /// <summary>该格是否被其它敌人占据（同伴互相识别，寻路/巡逻要绕开）。</summary>
+        public bool IsBlockedByEnemy(Vector2Int cell)
+        {
+            if (EnemyCells == null) return false;
+            for (int i = 0; i < EnemyCells.Length; i++)
+                if (EnemyCells[i] == cell) return true;
+            return false;
+        }
     }
 
     /// <summary>

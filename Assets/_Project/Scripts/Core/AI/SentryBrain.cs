@@ -72,7 +72,7 @@ namespace BadIceCream
             if (_chargeRemaining > 0)
             {
                 Vector2Int targetCell = ChargeTargetCell(ctx);
-                Vector2Int? step = GridPathfinder.FindNextStep(ctx.Grid, ctx.Cell, targetCell);
+                Vector2Int? step = GridPathfinder.FindNextStep(ctx.Grid, ctx.Cell, targetCell, ctx.IsBlockedByEnemy);
                 if (step != null)
                 {
                     RememberChargeDirection(ctx.Cell, step.Value);
@@ -94,7 +94,7 @@ namespace BadIceCream
                 if (seenIndex >= 0)
                 {
                     Vector2Int targetCell = ctx.PlayerCells[seenIndex];
-                    Vector2Int? step = GridPathfinder.FindNextStep(ctx.Grid, ctx.Cell, targetCell);
+                    Vector2Int? step = GridPathfinder.FindNextStep(ctx.Grid, ctx.Cell, targetCell, ctx.IsBlockedByEnemy);
                     if (step != null)
                     {
                         RememberChargeDirection(ctx.Cell, step.Value);
@@ -109,10 +109,10 @@ namespace BadIceCream
             }
 
             // 3) 其余情况巡逻（冷却期间也照常巡逻）
-            if (!_patrol.Active && !PatrolRules.TryActivate(ctx.Grid, ctx.Cell, ref _patrol))
+            if (!_patrol.Active && !PatrolRules.TryActivate(ctx.Grid, ctx.Cell, ref _patrol, ctx.IsBlockedByEnemy))
                 return null;
 
-            return PatrolRules.NextStep(ctx.Grid, ctx.Cell, ref _patrol);
+            return PatrolRules.NextStep(ctx.Grid, ctx.Cell, ref _patrol, ctx.IsBlockedByEnemy);
         }
 
         public void Reset()

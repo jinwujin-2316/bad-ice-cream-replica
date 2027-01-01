@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace BadIceCream
@@ -43,7 +44,8 @@ namespace BadIceCream
         private static readonly Vector2Int Up = new Vector2Int(0, -1);
 
         /// <summary>开始巡逻：优先左右，其次上下；两个方向都无路可走返回 false（保持原地）。</summary>
-        public static bool TryActivate(LevelGrid grid, Vector2Int cell, ref PatrolState state)
+        public static bool TryActivate(LevelGrid grid, Vector2Int cell, ref PatrolState state,
+            Func<Vector2Int, bool> blocked = null)
         {
             if (grid == null)
             {
@@ -51,18 +53,18 @@ namespace BadIceCream
                 return false;
             }
 
-            if (grid.IsWalkable(cell + Right) || grid.IsWalkable(cell + Left))
+            if (IsFree(grid, cell + Right, blocked) || IsFree(grid, cell + Left, blocked))
             {
                 state.Axis = PatrolAxis.Horizontal;
-                state.Direction = grid.IsWalkable(cell + Right) ? 1 : -1;
+                state.Direction = IsFree(grid, cell + Right, blocked) ? 1 : -1;
                 state.Active = true;
                 return true;
             }
 
-            if (grid.IsWalkable(cell + Down) || grid.IsWalkable(cell + Up))
+            if (IsFree(grid, cell + Down, blocked) || IsFree(grid, cell + Up, blocked))
             {
                 state.Axis = PatrolAxis.Vertical;
-                state.Direction = grid.IsWalkable(cell + Down) ? 1 : -1;
+                state.Direction = IsFree(grid, cell + Down, blocked) ? 1 : -1;
                 state.Active = true;
                 return true;
             }
@@ -72,29 +74,35 @@ namespace BadIceCream
         }
 
         /// <summary>巡逻的下一步：沿当前朝向走；前方被挡就掉头；掉头也不行就换轴；都不行返回 null 并停止巡逻。</summary>
-        public static Vector2Int? NextStep(LevelGrid grid, Vector2Int cell, ref PatrolState state)
+        public static Vector2Int? NextStep(LevelGrid grid, Vector2Int cell, ref PatrolState state,
+            Func<Vector2Int, bool> blocked = null)
         {
             if (grid == null) return null;
 
-            if (!state.Active && !TryActivate(grid, cell, ref state)) return null;
+            if (!state.Active && !TryActivate(grid, cell, ref state, blocked)) return null;
 
             Vector2Int step = Forward(cell, state);
-            if (grid.IsWalkable(step)) return step;
+            if (IsFree(grid, step, blocked)) return step;
 
-            // 前方被挡（走到头 / 被新冰挡住）：掉头
+            // 前方被挡（走到头 / 被新冰或其它敌人挡住）：掉头
             state.Direction = -state.Direction;
             step = Forward(cell, state);
-            if (grid.IsWalkable(step)) return step;
+            if (IsFree(grid, step, blocked)) return step;
 
             // 当前轴两端都堵死：换另一条轴
-            if (!TrySwitchAxis(grid, cell, ref state))
+            if (!TrySwitchAxis(grid, cell, ref state, blocked))
             {
                 state.Active = false;
                 return null;
             }
 
             step = Forward(cell, state);
-            return grid.IsWalkable(step) ? step : (Vector2Int?)null;
+            return IsFree(grid, step, blocked) ? step : (Vector2Int?)null;
+        }
+
+        private static bool IsFree(LevelGrid grid, Vector2Int cell, Func<Vector2Int, bool> blocked)
+        {
+            return grid.IsWalkable(cell) && (blocked == null || !blocked(cell));
         }
 
         private static Vector2Int Forward(Vector2Int cell, PatrolState state)
@@ -104,23 +112,24 @@ namespace BadIceCream
             return cell + new Vector2Int(0, state.Direction);
         }
 
-        private static bool TrySwitchAxis(LevelGrid grid, Vector2Int cell, ref PatrolState state)
+        private static bool TrySwitchAxis(LevelGrid grid, Vector2Int cell, ref PatrolState state,
+            Func<Vector2Int, bool> blocked)
         {
             if (state.Axis == PatrolAxis.Horizontal)
             {
-                if (grid.IsWalkable(cell + Down) || grid.IsWalkable(cell + Up))
+                if (IsFree(grid, cell + Down, blocked) || IsFree(grid, cell + Up, blocked))
                 {
                     state.Axis = PatrolAxis.Vertical;
-                    state.Direction = grid.IsWalkable(cell + Down) ? 1 : -1;
+                    state.Direction = IsFree(grid, cell + Down, blocked) ? 1 : -1;
                     return true;
                 }
                 return false;
             }
 
-            if (grid.IsWalkable(cell + Right) || grid.IsWalkable(cell + Left))
+            if (IsFree(grid, cell + Right, blocked) || IsFree(grid, cell + Left, blocked))
             {
                 state.Axis = PatrolAxis.Horizontal;
-                state.Direction = grid.IsWalkable(cell + Right) ? 1 : -1;
+                state.Direction = IsFree(grid, cell + Right, blocked) ? 1 : -1;
                 return true;
             }
             return false;

@@ -197,8 +197,8 @@ namespace BadIceCream
             }
         }
 
-        /// <summary>一个固定逻辑 tick：先推进所有实体逻辑，再采样每个玩家的输入命令并应用，最后做连续抓人判定。</summary>
-        private void RunTick(int tick)
+        /// <summary>一个固定逻辑 tick：先推进所有实体逻辑，再采样每个玩家的输入命令并应用，最后做连续抓人判定（开放给测试/联机权威端）。</summary>
+        public void RunTick(int tick)
         {
             float dt = _clock.TickSeconds;
 
@@ -596,19 +596,29 @@ namespace BadIceCream
                 }
             }
 
-            // 实体 3：敌人（功能扩展 v4）
+            // 实体 3：敌人（功能扩展 v4；v9 生成时识别彼此，绝不叠在同一格）
             //   地图字符 'E' → SO_GameConfig.defaultEnemy（默认类型）
             //   关卡 enemySpawns 列表 → 指定类型（可在一关里混放多种敌人）
             var enemies = new List<EnemyAI>();
+            var occupiedEnemyCells = new HashSet<Vector2Int>();
             foreach (Vector2Int cell in Grid.EnemyStarts)
+            {
+                if (!occupiedEnemyCells.Add(cell)) continue;
                 enemies.Add(SpawnEnemy(cell, config.defaultEnemy));
+            }
 
             if (level != null && level.enemySpawns != null)
             {
                 foreach (EnemySpawn spawn in level.enemySpawns)
                 {
                     if (spawn == null || spawn.enemy == null) continue;
-                    enemies.Add(SpawnEnemy(new Vector2Int(spawn.x, spawn.y), spawn.enemy));
+                    var cell = new Vector2Int(spawn.x, spawn.y);
+                    if (!occupiedEnemyCells.Add(cell))
+                    {
+                        Debug.LogWarning($"[Level] enemySpawns（{cell.x}, {cell.y}）与已有敌人重叠，已跳过，避免敌人叠在一起");
+                        continue;
+                    }
+                    enemies.Add(SpawnEnemy(cell, spawn.enemy));
                 }
             }
             Enemies = enemies.ToArray();
@@ -683,7 +693,7 @@ namespace BadIceCream
             if (Enemies != null)
             {
                 foreach (EnemyAI enemy in Enemies)
-                    if (enemy != null && enemy.Cell == cell) return true;
+                    if (enemy != null && enemy.Occupies(cell)) return true;
             }
             return false;
         }
@@ -752,20 +762,43 @@ namespace BadIceCream
                         SpawnIceBlock(cell, buildIndex++ * IceStaggerSeconds, freezesFruit);
                         if (freezesFruit) frozen++;
                     }
-                    Debug.Log($"[Ice] 生成冰墙 {result.Cells.Count} 格（冰冻水果 {frozen} 个，从 ({result.Cells[0].x}, {result.Cells[0].y}) 起）");
+                    // v9：冰墙覆盖了「敌人正在进入、视觉还在旧半段」的目标格 → 把敌人平滑挡回起点格，
+                    //     避免敌人卡进冰里；眼睛看到的敌人位置与冰墙判定因此始终一致
+                    int blockedEnemies = 0;
+                    if (Enemies != null)
+                    {
+                        foreach (EnemyAI enemy in Enemies)
+                        {
+                            if (enemy == null || !enemy.IsMoving || enemy.VisualCell == enemy.Cell) continue;
+                            Vector2Int entering = enemy.Cell;
+                            for (int i = 0; i < result.Cells.Count; i++)
+                            {
+                                if (result.Cells[i] != entering) continue;
+                                enemy.BlockByIce();
+                                blockedEnemies++;
+                                Debug.Log($"[Enemy] ({entering.x}, {entering.y}) 被新冰墙挡回起点格");
+                                break;
+                            }
+                        }
+                    }
+                    Debug.Log($"[Ice] 生成冰墙 {result.Cells.Count} 格（冰冻水果 {frozen} 个，挡回敌人 {blockedEnemies} 个，从 ({result.Cells[0].x}, {result.Cells[0].y}) 起）");
                     break;
             }
             return result;
         }
 
-        /// <summary>某格是否被玩家 / 敌人占据（造冰射线遇到它们要停在前面，不能把角色盖进冰里）。</summary>
+        /// <summary>
+        /// 某格是否被玩家 / 敌人占据（造冰射线遇到它们要停在前面，不能把角色盖进冰里）。
+        /// v9：敌人按 VisualCell（视觉所在格）判定，与玩家看到的位置一致——
+        /// 不再因敌人「刚起步 Target 已更新」或「刚走完视觉还在旧格」而在移动瞬间莫名造不出冰。
+        /// </summary>
         private bool IsCellOccupiedByActor(Vector2Int cell)
         {
             if (IsCellOccupiedByPlayer(cell)) return true;
             if (Enemies != null)
             {
                 foreach (EnemyAI enemy in Enemies)
-                    if (enemy != null && enemy.Cell == cell) return true;
+                    if (enemy != null && enemy.VisualCell == cell) return true;
             }
             return false;
         }

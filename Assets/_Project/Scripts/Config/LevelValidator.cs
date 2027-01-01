@@ -422,7 +422,9 @@ namespace BadIceCream
                 if (spawn.y < grid.Length && !string.IsNullOrEmpty(grid[spawn.y]) && spawn.x < grid[spawn.y].Length)
                 {
                     char ch = grid[spawn.y][spawn.x];
-                    if (ch != '.')
+                    if (ch == LevelGrid.Enemy)
+                        errors.Add($"[{id}] enemySpawns[{i}] 坐标（x={spawn.x}, y={spawn.y}）与地图 'E' 敌人出生点重叠");
+                    else if (ch != '.')
                         errors.Add($"[{id}] enemySpawns[{i}] 第 {spawn.y + 1} 行第 {spawn.x + 1} 列（x={spawn.x}, y={spawn.y}）必须是空地 '.'（当前 '{ch}'）");
                 }
 

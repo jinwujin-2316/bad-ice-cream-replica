@@ -27,7 +27,7 @@ namespace BadIceCream
         public Vector2Int? Decide(EnemyBrainContext ctx)
         {
             if (ctx.Grid == null) return null;
-            return PatrolRules.NextStep(ctx.Grid, ctx.Cell, ref _patrol);
+            return PatrolRules.NextStep(ctx.Grid, ctx.Cell, ref _patrol, ctx.IsBlockedByEnemy);
         }
 
         public void Reset()

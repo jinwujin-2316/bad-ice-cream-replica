@@ -3,7 +3,7 @@
 > 学习用复刻项目：用 Unity 6 + URP 2D 重做 Nitrome 经典小游戏《Bad Ice-Cream》的核心玩法（网格冰面 / 破冰 / 收集水果 / 躲避敌人）。
 > 不含任何原版美术与音频资源，画面全部使用占位图形，仅用于个人学习与作品集展示。
 
-**当前状态**：`L1.3 – L4.2 已达标` · `L4.3 已交付` → 功能扩展 v1 选关与多关推进 → v2 大地图 + 冰块实体 → v3 封路巡逻 + 破整路冰 → v4 多敌人类型 → v5 哨兵四向冲锋/冷却 + 冰墙逐格动画（v5.1 冲锋后同向巡逻）→ v6 水果配置化 + 可移动水果 → v7 输入命令化（`IInputSource` / `PlayerInputCommand`）+ 逻辑固定 tick + 本地同屏双人（玩家槽位 / 独立冰冷却 / 敌人多目标；待运行验证）→ **功能扩展 v8.1：冰墙碰到水果时把水果冻住并继续向前生成（冰封期间不可吃 / 移动水果停止游走 / 破冰后解冻；待运行验证；219 个测试全绿）**
+**当前状态**：`L1.3 – L4.2 已达标` · `L4.3 已交付` → 功能扩展 v1 选关与多关推进 → v2 大地图 + 冰块实体 → v3 封路巡逻 + 破整路冰 → v4 多敌人类型 → v5 哨兵四向冲锋/冷却 + 冰墙逐格动画（v5.1 冲锋后同向巡逻）→ v6 水果配置化 + 可移动水果 → v7 输入命令化（`IInputSource` / `PlayerInputCommand`）+ 逻辑固定 tick + 本地同屏双人（玩家槽位 / 独立冰冷却 / 敌人多目标；待运行验证）→ v8.1 冰墙碰到水果时把水果冻住并继续向前生成 → **功能扩展 v9：敌人相互识别不重叠 + 冰墙按敌人视觉格判定（移动瞬间不再莫名造不出冰；待运行验证；228 个测试全绿）**
 **仓库地址**：<https://github.com/jinwujin-2316/bad-ice-cream-replica>
 
 | 项 | 内容 |
@@ -40,7 +40,7 @@
 | --- | --- |
 | 移动（P1） | `W A S D` |
 | 移动（P2，双人同屏） | `↑ ← ↓ →` |
-| 破冰 / 造冰墙（P1） | `空格`：面向方向紧贴的格子是冰块 → **破坏面前一整路连续冰墙**（从贴紧那格起一直到不是冰的格子前，中间有缺口不隔空打）；否则从正前方一路**生成冰墙**到地图边界墙或已有冰块前（遇玩家 / 敌人停在它前面；**碰到水果则把水果冻在冰里并停在该格**，破冰后水果才解冻可吃） |
+| 破冰 / 造冰墙（P1） | `空格`：面向方向紧贴的格子是冰块 → **破坏面前一整路连续冰墙**（从贴紧那格起一直到不是冰的格子前，中间有缺口不隔空打）；否则从正前方一路**生成冰墙**到地图边界墙或已有冰块前（遇玩家 / 敌人**视觉所在格**停在它前面；**水果不挡路，经过水果格时冻住水果并继续向前生成**，破冰后水果才解冻可吃；敌人刚起步时冰墙可挡住它正在进入的格并把它挡回起点，不会出现「移动瞬间造不出冰」） |
 | 破冰 / 造冰墙（P2，双人同屏） | `右 Shift`（同样的规则；冷却与 P1 **各自独立**） |
 | 切换单人 / 双人 | 主菜单 `单人游戏` / `双人同屏`（切换人数会重载场景生成 2 个玩家槽位，直接进选关） |
 | 暂停 / 继续 | 顶部 `暂停` 按钮 或 `Esc` |
@@ -85,6 +85,7 @@
 | 水果配置化 + 可移动水果（v6） | 水果类型外置 `SO_FruitConfig`（行为/节奏/外观）+ 关卡 `fruitSpawns` 摆放指定类型；两种水果：**静态**（原地不动）与**移动**（`Roam`：每 `moveInterval=1.0s` 随机向上/下/左/右走 1 格，补间 0.2s；墙/冰/其它水果/敌人挡路，四向全堵原地等；走到玩家格会被吃）；求解器把 `fruitSpawns` 按出生格计入 | [x] 已交付（用户进入 v7 迭代） | `Config/SO_FruitConfig` + `FR_Static/FR_Moving` 资产；`Core/FruitRules`（四向随机选格纯逻辑）；`Gameplay/Fruit` 重写为配置驱动可移动实体；`LevelController` 按配置生成水果 + 移动占位/到达通知；`LevelSolver`/报告计入 fruitSpawns；校验器覆盖水果表/场景；`FruitRulesTests` 6 例 + `FruitBehaviorTests` 2 例 + 校验/求解新增；**183 测试全绿**（EditMode 163 / PlayMode 20） |
 | 输入命令化 + 固定 tick + 本地同屏双人（v7） | 玩家操作与设备解耦：每个玩家槽位一个 `IInputSource`，每逻辑 tick 产出 `PlayerInputCommand`（tick / 玩家号 / 方向 / 冰键）；逻辑按固定 60Hz tick 推进（渲染帧只做插值）；主菜单可选「单人游戏 / 双人同屏」；P2 出生点 `'Q'`；每名玩家独立冰技能冷却、互相挡路、冰射线停在另一玩家前；任一玩家被抓即失败；敌人改为多目标（范围追击取最近、哨兵看见谁冲谁） | [ ] 待运行验证 | `Core/LogicClock`；`Input/`（`PlayerInputCommand`、`IInputSource`、`PlayerKeyMap`、`KeyboardInputSource`）；`SO_GameConfig.playerKeyMaps`；`LevelGrid` Q；`LevelValidator` 键位/Q 校验；`LevelController.RunTick` 输入路由；`EnemyBrainContext.PlayerCells`；`MainMenuView` 双人入口；**214 测试全绿**（EditMode 187 / PlayMode 27） |
 | 冰封水果（v8 / v8.1） | 冰墙射线**不再被水果挡住**：经过水果格时在该格生成半透明冰壳把水果冻住，**并继续朝前生成到墙 / 已有冰 / 玩家或敌人 / 边界才停**；冰封期间水果不能被收集、移动水果停止游走、旋转/浮动也停住；破坏该格冰墙后水果解冻，恢复可收集 / 可游走；玩家与敌人仍照旧挡住冰墙不覆盖 | [ ] 待运行验证 | `IceRules.Resolve`（水果不挡路，只按墙/冰/角色/边界停）；`Fruit.Freeze/Unfreeze/IsFrozen`；`IceBlock.IsFrozenFruit`；`LevelController` 半透明冰壳材质 + 按格冰封/解冻时机 + `CollectFruitAt` 跳过冰封水果；`IceRulesTests` +3、`FrozenFruitTests` 2 例；**219 测试全绿**（EditMode 190 / PlayMode 29） |
+| 敌人相互识别 + 冰墙视觉格判定（v9） | 敌人生成时跳过与已有敌人重叠的 `enemySpawns`（校验器同时拦 `enemySpawns` 与地图 `'E'` 重叠）；每步决策把其它敌人占据的格（移动中同时占起点与目标格）当障碍，BFS 追击/冲锋与巡逻都绕开同伴，移动中不叠格；冰墙占位对敌人改用**视觉所在格**（补间过半前算起点、过半后算目标），若冰墙盖住敌人正在进入的目标格则把敌人平滑挡回起点格——解决「敌人刚起步/刚走完瞬间按空格造不出冰」的直觉问题 | [ ] 待运行验证 | `EnemyBrainContext.EnemyCells`/`IsBlockedByEnemy`；`GridPathfinder.FindNextStep` 与 `PatrolRules` 加可选 `blocked`（目标玩家格始终可达）；`EnemyAI.OriginCell/VisualCell/Occupies/BlockByIce`；`LevelController` 生成去重、冰射线按 `VisualCell`、Build 挡回敌人、`IsBlockedByActorForFruit` 用 `Occupies`；`LevelValidator` 加 `'E'` 重叠校验；`EnemySeparationTests` 5 + `EnemySeparationPlayModeTests` 3 + 校验 +1；**228 测试全绿**（EditMode 196 / PlayMode 32） |
 
 **定级记录**
 
@@ -119,6 +120,7 @@
 | 2027-01-01 | 功能扩展 v6 待运行验证 | 水果配置化 `SO_FruitConfig`（静态 / 随机四向移动，1 秒一格可配）；`FR_Static` / `FR_Moving` 资产；`FruitRules` 纯逻辑 + `Fruit` 可移动实体；`LV_02/03/04` 加移动水果并重算 par 18/27/44/51；**183 测试全绿**（EditMode 163 / PlayMode 20） | 用户 Play：看到绿色水果每秒随机走一格、被撞到（或你走到它脸上）能吃到；改 `FR_Moving.moveInterval` 生效 |
 | 2027-01-01 | 功能扩展 v7 待运行验证 | 输入命令化（`IInputSource` / `PlayerInputCommand` / 键位表）+ 逻辑固定 tick（`LogicClock` 60Hz）+ 本地同屏双人（玩家槽位、`'Q'` 出生点、独立冰冷却、互挡）；敌人多目标（追最近 / 看见谁冲谁）；`LogicClockTests` 5 + `InputCommandTests` 7 + `LocalCoopTests` 7 + 校验/网格/Brain 新增；**214 测试全绿**（EditMode 187 / PlayMode 27） | 用户 Play：主菜单进双人同屏，P1（WASD+空格）与 P2（方向键+右 Shift）各自操作；暂停/重来保持双人；改键位表生效 |
 | 2027-01-01 | 功能扩展 v8.1 待运行验证 | 冰墙射线碰到水果 → 覆盖水果格并冻结水果（半透明冰壳、不可吃 / 移动水果停走、旋转浮动停），**随后继续向前生成到墙/冰/角色/边界**；破冰解冻并恢复可收集 / 游走；`IceRulesTests` +3、`FrozenFruitTests` 2；**219 测试全绿**（EditMode 190 / PlayMode 29） | 用户 Play：朝水果按空格看到水果被半透明冰块冻住、冰墙继续延伸到前方障碍、走过去吃不到；再破冰后水果恢复并能吃到 / 绿果继续游走 |
+| 2027-01-01 | 功能扩展 v9 待运行验证 | 敌人互相识别不重叠（生成去重 + 决策绕开同伴 + 移动中占起点与目标格）+ 冰墙按敌人视觉格判定（移动瞬间可正面造冰挡回敌人）；`EnemySeparationTests` 5 + `EnemySeparationPlayModeTests` 3 + 校验 +1；**228 测试全绿**（EditMode 196 / PlayMode 32） | 用户 Play：多敌人关卡看它们绕开彼此不叠在一起；敌人刚起步时朝它前方按空格能正常造冰并把它挡住，不再出现「移动瞬间按空格没反应」 |
 
 ---
 
@@ -138,7 +140,7 @@
 
 ### 测试
 
-`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（现有 219 个用例全部通过，详见第 7 节；命令行跑法也在第 7 节）
+`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（现有 228 个用例全部通过，详见第 7 节；命令行跑法也在第 7 节）
 
 ### 打包
 
@@ -188,13 +190,13 @@ DEVLOG.md                   # 开发日志（按迭代追加）
 
 **当前实际情况**（2027-01-01）：
 - `Assets/_Project/Scenes/Boot.unity`（Build Settings 唯一场景）：`Main Camera`（正交，Euler X=60°，**Size 6.5**，实色背景）；`Ground`（Plane **25×17** 单位，`M_Ground` 材质）；`Directional Light`、`Global Volume`、`Game`（挂 `LevelController`，运行时按关卡地图生成棋盘与实体）
-- `Assets/_Project/Scripts/Gameplay/`：`LevelGrid`（纯 C# 地图解析/坐标换算/可通行判断 + **动态冰层** `SetIce/IsIce/IsWall`，玩家、敌人、寻路共用；v7 解析 `'Q'` 第二出生点 → `PlayerStarts`）、`LevelController`（校验配置 → 按 `SO_LevelConfig.grid` 生成地板/墙 → 生成玩家槽位（1 或 2 人，`'P'`/`'Q'`）与水果/敌人/冰块实体 → **固定 tick 主循环 `RunTick`**：推进各实体逻辑 → 轮询每个玩家槽位的输入源得到 `PlayerInputCommand` → 应用命令（冰技能 / 移动）→ 抓人判定 → **冰技能 `UseIceAction`** → 流程交由 `GameStateMachine`，对外只发事件、只订阅请求，不引用界面）、`PlayerController`（**v7：玩家槽位 `PlayerIndex` + 只消费输入命令**（`ConsumeCommand` / `AdvanceTick`）+ 面向 `Facing` + 自己的冰冷却；不再直接读键盘；`Update` 只做位置插值）、`Fruit`（**v6 配置驱动可移动水果**；**v7 起 `AdvanceTick` 由 tick 推进计时/移动，`Update` 只做旋转/浮动/位置插值**；**v8 起 `Freeze/Unfreeze/IsFrozen` 支持冰封：停计时/补间/动画且不可收集**）、`EnemyAI`（**v4 起是纯外壳；v7 改为 `AdvanceTick(dt)` 由 tick 驱动、上下文带全部玩家格子**：按 `SO_EnemyConfig` 的节奏走格、每步委托 `IEnemyBrain`、到达后通知抓人、状态变化打 `[Enemy] 类型：状态` 日志）、`IceBlock`（**冰块实体**：地图 'B' 与玩家造冰墙共用；生成支持 `AppearDelay` 延迟弹出，破坏走 `BeginDisappear(delay)` 延迟收缩后自毁——从玩家位置逐格 0.1s 一块；**v8 加 `IsFrozenFruit` 标记冰封水果的半透明冰壳**）
-- `Assets/_Project/Scripts/Core/`：`LogicClock`（**v7 固定步长逻辑时钟**：渲染帧时间 → 固定 60Hz tick，单帧最多补 8 步）、`FruitRules`（**移动水果四向随机选格纯逻辑**：roll 起点+跳过墙/冰/被占）、`GameEvents`（强类型事件结构 + `GameState`（含 `LevelSelect`）/ `GameRequestType`（含 `StartLevel` / `NextLevel` / `BackToLevelSelect`））、`GameEventBus`（订阅/发布 + 最近 50 条事件流水，`DumpRecentTrace`）、`GameStateMachine`（状态白名单迁移）、`ScoreRules`（得分纯函数，便于单测）、`ProgressRules`（多关推进纯函数：解锁 / 每关最高分 / 过关记账）、`IceRules`（**空格冰技能纯逻辑**：贴紧冰 → Break 破坏面前一整路连续冰；否则 Build 一条冰墙到墙/冰/玩家或敌人前，**水果不挡路，经过水果格时一并生成冰墙把水果冻住并继续向前（v8.1）**）、`PatrolRules`（**敌人巡逻纯逻辑**：左右优先→上下，遇堵掉头/换轴/停下）、`Core/AI/`（**多敌人决策**：`IEnemyBrain`（含 `Tick` 冷却与 `StepIntervalOverride/MoveDurationOverride` 节奏改写）+ `ChaserBrain` 范围追击（v7 追最近玩家）/ `PatrollerBrain` 纯巡逻 / `SentryBrain` 巡逻+**四向看见玩家 → 2 格快速冲锋 → 技能冷却**（v7 看见谁冲谁、锁定目标）+ `EnemyBrainFactory`；`EnemyBrainContext` v7 新增 `PlayerCells`）、`LevelSolver`（L4 关卡可解性 BFS 求解器：最少步数 / 状态数 / 耗时 / 路线）、`GridPathfinder`（L4.3 从 EnemyAI 抽出的 BFS 寻路，供敌人与性能基准共用）
+- `Assets/_Project/Scripts/Gameplay/`：`LevelGrid`（纯 C# 地图解析/坐标换算/可通行判断 + **动态冰层** `SetIce/IsIce/IsWall`，玩家、敌人、寻路共用；v7 解析 `'Q'` 第二出生点 → `PlayerStarts`）、`LevelController`（校验配置 → 按 `SO_LevelConfig.grid` 生成地板/墙 → 生成玩家槽位（1 或 2 人，`'P'`/`'Q'`）与水果/敌人/冰块实体 → **固定 tick 主循环 `RunTick`**：推进各实体逻辑 → 轮询每个玩家槽位的输入源得到 `PlayerInputCommand` → 应用命令（冰技能 / 移动）→ 抓人判定 → **冰技能 `UseIceAction`** → 流程交由 `GameStateMachine`，对外只发事件、只订阅请求，不引用界面）、`PlayerController`（**v7：玩家槽位 `PlayerIndex` + 只消费输入命令**（`ConsumeCommand` / `AdvanceTick`）+ 面向 `Facing` + 自己的冰冷却；不再直接读键盘；`Update` 只做位置插值）、`Fruit`（**v6 配置驱动可移动水果**；**v7 起 `AdvanceTick` 由 tick 推进计时/移动，`Update` 只做旋转/浮动/位置插值**；**v8 起 `Freeze/Unfreeze/IsFrozen` 支持冰封：停计时/补间/动画且不可收集**）、`EnemyAI`（**v4 起是纯外壳；v7 改为 `AdvanceTick(dt)` 由 tick 驱动、上下文带全部玩家格子；v9 上下文再带其它敌人占位格，敌人之间互相识别不重叠**：按 `SO_EnemyConfig` 的节奏走格、每步委托 `IEnemyBrain`、到达后通知抓人、状态变化打 `[Enemy] 类型：状态` 日志；**v9 新增 `OriginCell`/`VisualCell`/`Occupies`/`BlockByIce`：视觉格供冰墙判定、被冰挡回起点格不穿模**）、`IceBlock`（**冰块实体**：地图 'B' 与玩家造冰墙共用；生成支持 `AppearDelay` 延迟弹出，破坏走 `BeginDisappear(delay)` 延迟收缩后自毁——从玩家位置逐格 0.1s 一块；**v8 加 `IsFrozenFruit` 标记冰封水果的半透明冰壳**）
+- `Assets/_Project/Scripts/Core/`：`LogicClock`（**v7 固定步长逻辑时钟**：渲染帧时间 → 固定 60Hz tick，单帧最多补 8 步）、`FruitRules`（**移动水果四向随机选格纯逻辑**：roll 起点+跳过墙/冰/被占）、`GameEvents`（强类型事件结构 + `GameState`（含 `LevelSelect`）/ `GameRequestType`（含 `StartLevel` / `NextLevel` / `BackToLevelSelect`））、`GameEventBus`（订阅/发布 + 最近 50 条事件流水，`DumpRecentTrace`）、`GameStateMachine`（状态白名单迁移）、`ScoreRules`（得分纯函数，便于单测）、`ProgressRules`（多关推进纯函数：解锁 / 每关最高分 / 过关记账）、`IceRules`（**空格冰技能纯逻辑**：贴紧冰 → Break 破坏面前一整路连续冰；否则 Build 一条冰墙到墙/冰/玩家或敌人前，**水果不挡路，经过水果格时一并生成冰墙把水果冻住并继续向前（v8.1）**）、`PatrolRules`（**敌人巡逻纯逻辑**：左右优先→上下，遇堵掉头/换轴/停下；**v9 可选 `blocked` 绕开其它敌人**）、`Core/AI/`（**多敌人决策**：`IEnemyBrain`（含 `Tick` 冷却与 `StepIntervalOverride/MoveDurationOverride` 节奏改写）+ `ChaserBrain` 范围追击（v7 追最近玩家）/ `PatrollerBrain` 纯巡逻 / `SentryBrain` 巡逻+**四向看见玩家 → 2 格快速冲锋 → 技能冷却**（v7 看见谁冲谁、锁定目标）+ `EnemyBrainFactory`；`EnemyBrainContext` v7 新增 `PlayerCells`、**v9 新增 `EnemyCells`/`IsBlockedByEnemy`**）、`LevelSolver`（L4 关卡可解性 BFS 求解器：最少步数 / 状态数 / 耗时 / 路线）、`GridPathfinder`（L4.3 从 EnemyAI 抽出的 BFS 寻路，供敌人与性能基准共用；**v9 可选 `blocked` 绕开同伴，玩家终点格始终可达**）
 - `Assets/_Project/Scripts/Input/`（**v7 输入抽象**：`IInputSource` / `KeyboardInputSource` / `PlayerKeyMap` / `PlayerInputCommand`）
 - `Assets/_Project/Editor/`：`LevelSolverMenu`（菜单 `Tools > Bad Ice-Cream > 关卡可解性校验` / `生成关卡可解性报告`；批处理 `BadIceCream.EditorTools.LevelSolverMenu.GenerateReport` / `RunAllLevels`）、`PerfBenchmark`（菜单 `性能基准（求解器 + 敌人寻路）`；批处理 `BadIceCream.EditorTools.PerfBenchmark.RunBenchmark`；写 `docs/reports/perf-benchmark.md`）
 - `Assets/_Project/Scripts/Save/`：`SaveData`（v2：version / bestScore / clearCount / highestUnlocked / levelBestScores）、`SaveService`（`persistentDataPath/save.json` 读写；v1→v2 自动迁移；无法识别的版本/损坏文件回退默认值并打 Warning；`OverridePath` 供测试）
 - 程序集：`Scripts/Game.Runtime.asmdef`、`Tests/EditMode/Game.Tests.EditMode.asmdef`、`Tests/PlayMode/Game.Tests.PlayMode.asmdef`
-- `Assets/_Project/Tests/`：`EditMode/` 16 个测试类 190 例（数值 / 校验（含敌人与水果配置、摆放、**键位表与 Q**）/ 状态机 / 事件总线 / 网格（含动态冰层、**Q 解析**）/ 存档 / 关卡求解 / 敌人寻路 / 多关推进 / 冰技能规则（含**碰到水果冻住、玩家/敌人仍挡路**）/ 敌人巡逻 / 敌人 Brain（含**多玩家目标**）/ 水果移动规则 / **逻辑时钟 `LogicClockTests`** / **输入命令 `InputCommandTests`**），`PlayMode/` 7 个测试类 29 例（`BootFlowTests` 10 例；`SolverReplayTests` 2 例；`IceMechanicTests` 4 例；`EnemyAiTypesTests` 2 例；`FruitBehaviorTests` 2 例；**`LocalCoopTests` 7 例：双人槽位生成（P/Q + 键位表）/ 输入源隔离各自移动 / 冰键命令只触发该玩家且独立冷却 / 玩家互挡与冰射线停在玩家前 / 任一玩家被抓失败 + P2 可吃水果 / 重来保持双人会话**；**`FrozenFruitTests` 2 例：冰墙碰到水果冻住且不可吃、破冰解冻可收集 / 移动水果冰封期间停止游走、解冻后恢复**）
+- `Assets/_Project/Tests/`：`EditMode/` 17 个测试类 196 例（数值 / 校验（含敌人与水果配置、摆放、**键位表与 Q、`enemySpawns` 与地图 `'E'` 重叠**）/ 状态机 / 事件总线 / 网格（含动态冰层、**Q 解析**）/ 存档 / 关卡求解 / 敌人寻路 / 多关推进 / 冰技能规则（含**水果不挡路、玩家/敌人仍挡路**）/ 敌人巡逻 / 敌人 Brain（含**多玩家目标**）/ **敌人相互识别 `EnemySeparationTests` 5 例** / 水果移动规则 / **逻辑时钟 `LogicClockTests`** / **输入命令 `InputCommandTests`**），`PlayMode/` 8 个测试类 32 例（`BootFlowTests` 10 例；`SolverReplayTests` 2 例；`IceMechanicTests` 4 例；`EnemyAiTypesTests` 2 例；`FruitBehaviorTests` 2 例；**`LocalCoopTests` 7 例：双人槽位生成（P/Q + 键位表）/ 输入源隔离各自移动 / 冰键命令只触发该玩家且独立冷却 / 玩家互挡与冰射线停在玩家前 / 任一玩家被抓失败 + P2 可吃水果 / 重来保持双人会话**；**`FrozenFruitTests` 2 例：冰墙碰到水果冻住且继续向前生成、破冰解冻可收集 / 移动水果冰封期间停止游走、解冻后恢复**；**`EnemySeparationPlayModeTests` 3 例：4 关初始敌人不重叠 / 第 4 关 4 敌人跑 400 tick 不叠格 / 敌人起步瞬间正面造冰并挡回敌人**）
 - `docs/`：`ROADMAP.md`、`tech-review.md`（L4 一页技术复盘 + 3 层追问速答）、`reports/level-solvability.md`、`reports/level-curve.svg`、`reports/perf-benchmark.md`、`media/demo-60s.mp4`
 - `Assets/_Project/Scripts/UI/`：`UiKit`（统一配色/字号/锚点 + 文本、按钮、卡片工厂）、`UIRoot`（建 Canvas/EventSystem、持有五个视图、**订阅事件切界面、把按钮点击翻成 `GameRequestEvent`**，不认识 `LevelController`）、`MainMenuView`（单人游戏 / 双人同屏 / 退出 / 历史最高分+通关进度 / P1·P2 键位提示）、`LevelSelectView`（选关：已解锁可点、未解锁灰显、显示每关最高分与已通关数）、`HudView`（顶部条：剩余水果 / 关卡名与进度 / 得分 / 暂停按钮）、`PauseView`（继续/重新开始/返回主菜单）、`ResultView`（过关/被抓住/全部通关标题 + 得分/本关最高分 + 下一关/重来/选择关卡/返回主菜单）、`ErrorView`（配置校验失败面板）
 - `Assets/_Project/Scripts/Config/`：`SO_GameConfig`（全局数值 + **`playerKeyMaps` 本地多玩家键位表** + 关卡表 + 敌人类型表/默认敌人 + 水果类型表/默认水果）、`SO_LevelConfig`（单关字符地图 + `parSteps` + `enemySpawns` + **`fruitSpawns` 额外水果摆放**）、`SO_EnemyConfig`、**`SO_FruitConfig`**（水果类型：行为/移动节奏/颜色/大小）、`LevelValidator`（校验数值、敌人/水果类型表、关卡地图、两种 spawns 坐标与重叠）
@@ -363,12 +365,12 @@ flowchart LR
 - 编辑器：`Window > General > Test Runner` → EditMode / PlayMode → `Run All`
 - 命令行：`Unity.exe -batchmode -runTests -testPlatform EditMode -projectPath <项目目录> -testResults Logs/editmode-results.xml`（PlayMode 把 `EditMode` 换成 `PlayMode`，建议去掉 `-nographics`）
 
-**当前 219 个用例全部通过**（2027-01-01 批处理实测：EditMode 190/190，PlayMode 29/29）
+**当前 228 个用例全部通过**（2027-01-01 批处理实测：EditMode 196/196，PlayMode 32/32）
 
 | 测试类 | 类型 | 覆盖内容 | 用例数 |
 | --- | --- | --- | --- |
 | `ScoreRulesTests` | 核心数值 | 吃果得分读配置、过关总分公式（3 果=500、0 果=200、线性缩放） | 4 |
-| `LevelValidatorTests` | 边界条件 / 配置校验 | 合法配置放行；地图各类坏数据（行长/缺 P/多 P/边界非墙/非法字符/无水果/无敌人/空 grid 等）；**敌人**：缺默认敌人、不在表内、空表、id 重复、move>step、负范围/缩放、冲锋参数；**enemySpawns**：非空落点/越界/空项/重复；**水果**：缺默认水果、不在表内、空表、id 重复、Roam 缺间隔、补间>间隔、负值/缩放；**fruitSpawns**：空地通过、非空落点/越界/空项/重复、与 enemySpawns 重叠；**Q 第二出生点**：合法通过 / 超过 1 个报错；**键位表**：空表 / 空项 / 同玩家重复键 / 跨玩家冲突 / None 键 | 46 |
+| `LevelValidatorTests` | 边界条件 / 配置校验 | 合法配置放行；地图各类坏数据（行长/缺 P/多 P/边界非墙/非法字符/无水果/无敌人/空 grid 等）；**敌人**：缺默认敌人、不在表内、空表、id 重复、move>step、负范围/缩放、冲锋参数；**enemySpawns**：非空落点/越界/空项/重复、**与地图 `'E'` 重叠（v9）**；**水果**：缺默认水果、不在表内、空表、id 重复、Roam 缺间隔、补间>间隔、负值/缩放；**fruitSpawns**：空地通过、非空落点/越界/空项/重复、与 enemySpawns 重叠；**Q 第二出生点**：合法通过 / 超过 1 个报错；**键位表**：空表 / 空项 / 同玩家重复键 / 跨玩家冲突 / None 键 | 47 |
 | `GameStateMachineTests` | 状态切换 | 9 条合法迁移成功（含 MainMenu→LevelSelect、LevelSelect→Playing）；24 条非法迁移被拒且状态不变（含 MainMenu→Playing 被禁、Result→LevelSelect 被禁）；完整通关路径；Result 无出口 | 36 |
 | `GameEventBusTests` | 事件总线 | 发布送达、退订生效、多订阅者、无订阅者不抛、异常订阅者隔离、流水含事件/载荷/发布方法、流水容量裁剪 | 7 |
 | `LevelGridTests` | 边界条件 | 地图解析（尺寸/出生点/水果/敌人）、可通行规则（墙/冰砖/越界）、**运行时冰层 SetIce 阻挡/恢复/IsWall/越界忽略**、格子↔世界坐标、坏地图抛异常；**v7：Q 解析入 `PlayerStarts`（顺序 P→Q）且可通行、无 Q 的图只有 1 个出生点** | 7 |
@@ -389,6 +391,8 @@ flowchart LR
 | `LocalCoopTests` | 本地同屏双人（PlayMode / v7） | 双人会话从主菜单重载进入选关并生成 2 个槽位（P/Q、键位表从资产正确解析、`LevelStartedEvent.PlayerCount=2`、tick 推进）；注入假输入源后各玩家只响应自己的命令、互不带着动；冰键命令只触发该玩家且独立冷却；两人冷却互不阻塞；玩家互挡与冰射线停在另一玩家前；任一玩家被抓失败、P2 能吃到水果计分；暂停→重来保持双人会话 | 7 |
 | `FrozenFruitTests` | 冰封水果（PlayMode / v8.1） | 造冰碰到水果 → 覆盖水果格生成 `IsFrozenFruit` 半透明冰壳、水果 `IsFrozen=true`、不计分不减剩余水果、玩家进入该格也吃不到，**且冰墙继续向前延伸到边界墙前（其余格为普通不透明冰）**；破整路冰 → 解冻、可收集且正常得分；第 2 关移动水果冰封期间 1.5s 内 `MoveCount=0`、破冰解冻后恢复游走 | 2 |
 | `GridPathfinderTests` | 敌人寻路（L4.3） | 直走走廊、横墙绕行、不可达返回 null、同格/墙体/空网格返回 null、真实关卡上第一步让曼哈顿距离严格减小 | 5 |
+| `EnemySeparationTests` | 敌人相互识别（EditMode / v9） | `EnemyBrainContext.IsBlockedByEnemy` 与旧构造兼容；`GridPathfinder` 绕开同伴且玩家终点仍可达、同伴围死时返回 null；`PatrolRules` 遇同伴掉头/换轴；`ChaserBrain` 追击与 `SentryBrain` 冲锋均避开同伴格 | 5 |
+| `EnemySeparationPlayModeTests` | 敌人不重叠 + 冰墙视觉格（PlayMode / v9） | 4 关初始敌人出生格互不重叠；第 4 关 4 敌人跑 400 逻辑 tick 任意两敌人占格集合不交；敌人刚起步（视觉仍在起点格）从正面造冰可生成并覆盖其目标格、敌人被挡回起点格不穿冰 | 3 |
 
 > **跑测试时 Console 看到 1 条红 Error + 2 条黄 Warning 是正常现象**：分别是 `GameEventBusTests` 故意让订阅者抛异常（验证异常隔离，`LogAssert.Expect` 捕获）与 `SaveServiceTests` 的坏档 / 旧版本用例（验证回退默认值 + Warning）。Test Runner 仍全绿；正常 Play 游戏时不会出现。
 

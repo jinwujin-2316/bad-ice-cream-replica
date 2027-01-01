@@ -1254,3 +1254,53 @@
 ### 四、下一步 / 联机接口
 - 联机接口无变化：权威端 `RunTick` 执行 `UseIceAction`，水果冻结状态由 `Fruit.IsFrozen` + `IceBlock.IsFrozenFruit` + 网格冰层表达，随快照同步即可
 - 若后续要做「一次造冰冻住多个水果」，当前实现已天然支持：一条射线上的每个水果格都会被逐格冻结
+
+---
+
+## 2027-01-01 · [功能扩展 v9 待运行验证] 敌人相互识别不重叠 + 冰墙按视觉格判定
+
+**需求（用户反馈）**：
+1. 优化敌人代码，添加敌人相互识别功能，不要重叠（生成与移动都不能叠在一起）；
+2. 优化冰墙生成逻辑：现在有时在敌人移动前后瞬间不能生成冰墙，不符合直觉。
+
+**根因**：
+- 敌人生成时 `SpawnEntities` 只按地图 `'E'` 与 `enemySpawns` 直接创建，没有跨来源查重；`LevelValidator` 也只查 `enemySpawns` 之间重复，没查与地图 `'E'` 重叠。
+- 敌人决策只看 `LevelGrid.IsWalkable`（墙/冰），完全不知道同伴在哪，追击与巡逻都会走进同一格。
+- `EnemyAI.Cell` 在**开始走格补间的那一刻**就更新为目标格，而视觉位置还在起点格；`LevelController.IsCellOccupiedByActor` 用 `enemy.Cell` 判冰墙占位，于是敌人刚起步时「视觉还空着的目标格」被提前当成占位，冰墙射线停在前一格甚至返回 None；敌人刚走完、视觉还贴近旧格时又按新格判，和眼睛看到的不一致。
+
+### 一、原理
+- **敌人互相识别**：
+  1. 生成去重：地图 `'E'` 与 `enemySpawns` 共用一份 `HashSet<Vector2Int>` 占位表，重复摆放打 Warning 并跳过（配置层由 `LevelValidator` 直接报「与地图 `'E'` 敌人出生点重叠」）；
+  2. 决策避让：`EnemyBrainContext` 新增 `EnemyCells`（其它敌人占据的格，移动中同时包含起点格与目标格），`GridPathfinder.FindNextStep` 与 `PatrolRules` 增加可选 `blocked` 谓词，三个 Brain 统一传 `ctx.IsBlockedByEnemy`；BFS 对**玩家终点格**放行（否则敌人永远抓不到玩家），其余格绕开同伴；
+  3. 顺序 tick 天然防互换：`RunTick` 顺序推进敌人，先决策者立即更新 `Cell`，后决策者看到新格而避开；后决策者也不会被先决策者误撞，任意两敌人的 `Occupies`（起点+目标）集合始终不相交。
+- **冰墙视觉格判定**：
+  1. `EnemyAI` 区分「逻辑预定格 `Cell`」「移动起点 `OriginCell`」「视觉格 `VisualCell`」（补间未过半算起点、过半算目标）与「占位 `Occupies`」（移动中同时占起终点，给敌人之间/水果用）；
+  2. 冰墙射线只按 `VisualCell` 判断敌人占位——与玩家眼睛看到的敌人位置一致：敌人刚起步、视觉仍在起点格时，从正面朝它的目标格造冰不会被提前挡住；
+  3. 若生成的冰墙正好覆盖某个敌人**正在进入的目标格**（视觉还在旧半段），调用 `BlockByIce()` 取消进入、从当前视觉位置平滑退回起点格，绝不把敌人盖进冰里或穿模；视觉过半后 `VisualCell` 已是目标格，冰墙自然停在它前面。
+
+### 二、代码对应
+| 文件 | 对应原理 |
+| --- | --- |
+| `Core/AI/EnemyBrain.cs` | `EnemyBrainContext` 增 `EnemyCells` + 完整构造 + `IsBlockedByEnemy`；旧构造保持兼容（空同伴表） |
+| `Core/GridPathfinder.cs` | `FindNextStep` 增可选 `blocked`，BFS 扩展跳过 `blocked(nb)`，但 `nb == to` 放行（允许抓人） |
+| `Core/PatrolRules.cs` | `TryActivate` / `NextStep` / `TrySwitchAxis` 增可选 `blocked`，用 `IsFree` 统一判可走+无同伴 |
+| `Core/AI/ChaserBrain.cs`、`PatrollerBrain.cs`、`SentryBrain.cs` | 寻路 / 冲锋 / 巡逻统一传 `ctx.IsBlockedByEnemy` |
+| `Gameplay/EnemyAI.cs` | 新增 `OriginCell` / `IsMoving` / `VisualCell` / `Occupies` / `BlockByIce`；`TryStep` 组装其它敌人占格进上下文并记起点格 |
+| `Gameplay/LevelController.cs` | `RunTick` 开放给测试/联机权威端；`SpawnEntities` 敌人生成跨来源去重；`IsCellOccupiedByActor` 敌人改按 `VisualCell`；Build 分支对进入目标格被冰覆盖的敌人调 `BlockByIce`；`IsBlockedByActorForFruit` 改按 `Occupies` |
+| `Config/LevelValidator.cs` | `enemySpawns` 落在地图 `'E'` 上报「与地图 'E' 敌人出生点重叠」 |
+| `Tests/EditMode/EnemySeparationTests.cs`（新） | 5 例：上下文同伴识别 / BFS 绕行且终点可达 / 巡逻掉头换轴 / 追击与冲锋避开同伴 |
+| `Tests/PlayMode/EnemySeparationPlayModeTests.cs`（新） | 3 例：4 关初始敌人不重叠 / 第 4 关 4 敌人 400 tick 不叠格 / 敌人起步瞬间正面造冰并挡回 |
+| `Tests/EditMode/LevelValidatorTests.cs`、`Tests/PlayMode/IceMechanicTests.cs` | 校验 +1；冰墙预判 `IsOccupied` 同步改 `VisualCell` |
+
+### 三、验证
+- [x] Roslyn `%TEMP%/bic_check.sh`：exit 0（0 error / 0 warning）
+- [x] Unity 批处理（不加 `-quit`）：EditMode **196/196**、PlayMode **32/32**（合计 **228**）全绿，XML start-time 已刷新
+- [x] 踩坑：首次 PlayMode 用例从「敌人身后」造冰返回 None——按视觉格判定，敌人视觉格在起点时本就不能把冰盖在它脚下；改为验证「从敌人正面朝其目标格造冰」，才对应「移动瞬间造不出冰」的真实痛点
+- [ ] **待用户手动验收（Boot → Play）**：
+  1. 第 4 关（解锁后）观察多个敌人交错移动，不应叠在同一格、互相穿过；
+  2. 敌人刚起步时朝它前方按空格 → 冰墙正常生成，敌人被挡回（Console `[Enemy] (x,y) 被新冰墙挡回起点格`），不再出现「按空格没反应」；
+  3. 敌人视觉已经过半/站定后朝它按空格 → 冰墙停在它前面，不盖住敌人；旧行为（破整路冰、冰封水果、双人、哨兵冲锋）回归正常
+
+### 四、下一步 / 联机接口
+- `EnemyCells` 与 `VisualCell` 都是纯逻辑数据，权威端在 `RunTick` 内按同一套顺序推进即可在联机端复现「敌人不重叠 + 冰墙视觉格判定」；快照只需同步 `Cell` / `OriginCell` / 补间进度 `_elapsed`
+- 后续若敌人数量显著增大，BFS 逐敌调用可换成共享距离场（当前 4 敌人规模下 19–31 µs/次，基准已证明无需优化）
