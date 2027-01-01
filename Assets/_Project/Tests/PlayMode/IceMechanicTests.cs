@@ -56,20 +56,27 @@ namespace BadIceCream.Tests
             Assert.AreEqual(GameState.Playing, lc.CurrentState, "应进入游玩");
         }
 
-        /// <summary>玩家 / 敌人占位（v8 起水果不再挡冰墙，而是被冰墙冻住，单独由 IceRules 的 isOccupiedByFruit 处理）。</summary>
+        /// <summary>玩家 / 敌人占位（v8 起水果不再挡冰墙，而是被冰墙冻住并继续向前生成）。</summary>
         private static bool IsOccupied(LevelController lc, Vector2Int cell)
         {
-            if (lc.Player != null && lc.Player.Cell == cell) return true;
+            foreach (PlayerController player in lc.Players)
+                if (player != null && player.Cell == cell) return true;
             foreach (EnemyAI enemy in lc.Enemies)
                 if (enemy != null && enemy.Cell == cell) return true;
             return false;
+        }
+
+        /// <summary>与 LevelController.UseIceAction 完全一致的规则预判（含全部玩家槽位）。</summary>
+        private static IceActionResult Plan(LevelController lc, Vector2Int from, Vector2Int dir)
+        {
+            return IceRules.Resolve(lc.Grid, from, dir, cell => IsOccupied(lc, cell));
         }
 
         private static Vector2Int FindBuildDirection(LevelController lc, out IceActionResult plan)
         {
             foreach (Vector2Int d in Dirs)
             {
-                plan = IceRules.Resolve(lc.Grid, lc.Player.Cell, d, cell => IsOccupied(lc, cell));
+                plan = Plan(lc, lc.Player.Cell, d);
                 if (plan.Type == IceActionType.Build && plan.Cells.Count > 0) return d;
             }
             plan = IceActionResult.Empty;
@@ -183,7 +190,7 @@ namespace BadIceCream.Tests
             IceActionResult bestPlan = IceActionResult.Empty;
             foreach (Vector2Int d in Dirs)
             {
-                IceActionResult plan = IceRules.Resolve(lc.Grid, lc.Player.Cell, d, cell => IsOccupied(lc, cell));
+                IceActionResult plan = Plan(lc, lc.Player.Cell, d);
                 if (plan.Type == IceActionType.Build && plan.Cells.Count > bestPlan.Cells.Count)
                 {
                     bestDir = d;

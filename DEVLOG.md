@@ -1223,3 +1223,34 @@
 ### 四、下一步 / 联机接口
 - 冰封状态是纯逻辑字段（`Fruit.IsFrozen` + `LevelGrid` 冰层），不引入新组件或新输入：将来联机时权威端在 `RunTick` 里执行 `UseIceAction` 即可同步冻结/解冻，`IceBlock.IsFrozenFruit` 与 `Fruit.IsFrozen` 都可随快照序列化；无需改 `IInputSource` / `PlayerInputCommand`
 - 若后续要做「冰封敌人」，可复用同一套「射线碰到目标 → 覆盖格 + 目标状态机冻结」的结构，只需把 `isOccupiedByFruit` 扩成目标分类回调
+
+---
+
+## 2027-01-01 · [功能扩展 v8.1 待运行验证] 冰封水果修正：冻住水果后冰墙继续向前生成
+
+**需求（用户反馈）**：v8 里冰墙碰到水果就停了；希望**冻住水果后继续朝前生成冰墙**，只在墙 / 已有冰 / 玩家或敌人 / 边界才停。
+
+### 一、原理
+- v8 把 `isOccupiedByFruit` 当成「覆盖该格并 `break`」的终止条件；v8.1 认识到水果不是障碍物，只是**经过时要顺带冻结的目标**。
+- 因此 `IceRules.Resolve` 回归纯阻挡语义：造冰循环只在 `!InBounds || IsWall || IsIce || isOccupiedByActor` 时停；水果格照常加入 `Cells`，不中断射线。
+- 冻结/解冻仍由 `LevelController` 按格执行：Build 遍历 `result.Cells` 时逐格 `IsCellOccupiedByFruit(cell)` → 生成半透明冰壳 `IceBlock` 并 `Freeze()`；`DestroyIceBlock` 同刻 `Unfreeze()`。这样「规则纯函数」与「实体交互」职责分离，`IceRules` 不再需要水果谓词，签名更简洁。
+- 玩家 / 敌人仍硬阻挡（射线停在它们前面，不会把活角色盖进冰里）；破一整路冰会连同水果格与其后方的冰一起破坏，所有被冻水果同时解冻。
+
+### 二、代码对应
+| 文件 | 对应原理 |
+| --- | --- |
+| `Core/IceRules.cs` | 去掉 `isOccupiedByFruit` 参数与 `break`；注释更新为「水果不挡路，覆盖水果格并继续向前」 |
+| `Gameplay/LevelController.cs` | `UseIceAction` 调用 `Resolve` 只传 `IsCellOccupiedByActor`；Build 分支保持按格冻结/半透明冰壳逻辑不变；`IsCellOccupiedByFruit` 注释更新 |
+| `Tests/EditMode/IceRulesTests.cs` | 3 例按新语义改写：水果在中途 / 紧贴正前方均延伸到边界墙；敌人挡在水果前仍停在敌人前 |
+| `Tests/PlayMode/IceMechanicTests.cs` | 新增 `Plan()` 统一预判（`IceRules.Resolve` + 全玩家槽位占位），两处 Resolve 调用改用之，保证预判与实际 `UseIceAction` 一致 |
+| `Tests/PlayMode/FrozenFruitTests.cs` | 断言冰墙通过水果格后一直延伸到边界墙前、只有水果格是半透明冰壳、破冰整路解冻；移动水果用例同步校验经过的格都有冰 |
+
+### 三、验证
+- [x] Roslyn `%TEMP%/bic_check.sh`：exit 0（0 error / 0 warning）
+- [x] Unity 批处理（不加 `-quit`）：EditMode **190/190**、PlayMode **29/29**（合计 **219**）全绿，XML start-time 已刷新为本次运行
+- [x] 踩坑：`IReadOnlyList<Vector2Int>` 没有实例 `Contains`，`FrozenFruitTests` 补 `using System.Linq;` 后 Unity 编译通过（Roslyn 脚本未暴露该错误，以 Unity 批处理为准）
+- [ ] **待用户手动验收（Boot → Play）**：第 1 关朝水果按空格 → 水果被半透明冰壳冻住、**冰墙继续延伸到前方障碍/边界**，Console `[Ice] 生成冰墙 N 格（冰冻水果 1 个…）`；再按一次破整路冰 → 水果解冻可吃
+
+### 四、下一步 / 联机接口
+- 联机接口无变化：权威端 `RunTick` 执行 `UseIceAction`，水果冻结状态由 `Fruit.IsFrozen` + `IceBlock.IsFrozenFruit` + 网格冰层表达，随快照同步即可
+- 若后续要做「一次造冰冻住多个水果」，当前实现已天然支持：一条射线上的每个水果格都会被逐格冻结

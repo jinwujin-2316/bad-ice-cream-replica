@@ -1,5 +1,7 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -8,9 +10,9 @@ using UnityEngine.TestTools;
 namespace BadIceCream.Tests
 {
     /// <summary>
-    /// 功能扩展 v8（冰封水果）PlayMode 测试：真实加载 Boot 场景——
-    /// 冰墙生成碰到水果时覆盖水果格、冻住水果（不可吃、移动水果停止游走）；
-    /// 破掉该格冰墙后水果解冻，可再次收集 / 继续游走。
+    /// 功能扩展 v8.1（冰封水果）PlayMode 测试：真实加载 Boot 场景——
+    /// 冰墙生成碰到水果时覆盖水果格、冻住水果（不可吃、移动水果停止游走），
+    /// **并继续向前生成到墙 / 已有冰 / 角色前**；破掉该格冰墙后水果解冻，可再次收集 / 继续游走。
     /// </summary>
     public class FrozenFruitTests
     {
@@ -54,29 +56,44 @@ namespace BadIceCream.Tests
             int remaining = lc.RemainingFruits;
             int score = lc.Score;
 
-            // 造冰：射线碰到水果 → 冻住水果、停在水果格
+            // 造冰：射线碰到水果 → 冻住水果，但不停下，继续向前生成到边界墙前
             IceActionResult built = lc.UseIceAction(fromCell, dir);
             Assert.AreEqual(IceActionType.Build, built.Type);
             Assert.AreEqual(target.Cell, built.Cells[0], "冰墙第一格应就是水果格");
+            Assert.Greater(built.Cells.Count, 1, "冻住水果后冰墙应继续向前生成");
+            Assert.IsTrue(lc.Grid.IsWall(built.Cells[built.Cells.Count - 1] + dir),
+                "冰墙应一直延伸到边界墙前才停");
+            foreach (Vector2Int cell in built.Cells)
+                Assert.IsTrue(lc.Grid.IsIce(cell), $"冰墙经过的 {cell} 都应生成冰块");
             Assert.IsTrue(target.IsFrozen, "碰到水果应把水果冻住");
             Assert.IsTrue(lc.Grid.IsIce(target.Cell), "水果格应生成冰块");
             Assert.AreEqual(remaining, lc.RemainingFruits, "冰封不算吃掉水果");
             Assert.AreEqual(score, lc.Score, "冰封不得分");
 
-            IceBlock frozenBlock = null;
+            int frozenBlocks = 0;
             foreach (IceBlock block in UnityEngine.Object.FindObjectsByType<IceBlock>(FindObjectsSortMode.None))
-                if (block.Cell == target.Cell) frozenBlock = block;
-            Assert.IsNotNull(frozenBlock, "水果格应有 IceBlock 实体");
-            Assert.IsTrue(frozenBlock.IsFrozenFruit, "冰封水果的冰块应标记为半透明冰壳");
+            {
+                if (block.Cell == target.Cell)
+                {
+                    Assert.IsTrue(block.IsFrozenFruit, "冰封水果的冰块应标记为半透明冰壳");
+                    frozenBlocks++;
+                }
+                else if (built.Cells.Contains(block.Cell))
+                {
+                    Assert.IsFalse(block.IsFrozenFruit, "非水果格应是不透明普通冰墙");
+                }
+            }
+            Assert.AreEqual(1, frozenBlocks, "水果格应恰好有一个半透明冰壳实体");
 
             // 玩家进入（或水果在冰里）：冻住时不能被收集
             lc.OnPlayerEnteredCell(target.Cell, lc.Player);
             Assert.AreEqual(remaining, lc.RemainingFruits, "冰封水果不能被收集");
             Assert.AreEqual(score, lc.Score, "冰封水果不能得分");
 
-            // 破冰：解冻后可收集
+            // 破冰：整路冰破坏后解冻，水果可收集
             IceActionResult broken = lc.UseIceAction(fromCell, dir);
             Assert.AreEqual(IceActionType.Break, broken.Type);
+            CollectionAssert.AreEqual(built.Cells, broken.Cells, "破冰应破坏整条冰墙（含水果格及其后方）");
             Assert.IsFalse(target.IsFrozen, "破掉冰墙后水果应解冻");
             Assert.IsFalse(lc.Grid.IsIce(target.Cell), "水果格冰层应解除");
 
@@ -119,8 +136,10 @@ namespace BadIceCream.Tests
 
             IceActionResult built = level2.UseIceAction(fromCell, dir);
             Assert.AreEqual(IceActionType.Build, built.Type);
-            Assert.AreEqual(moving.Cell, built.Cells[0], "冰墙应停在并覆盖移动水果格");
+            Assert.AreEqual(moving.Cell, built.Cells[0], "冰墙应覆盖移动水果格");
             Assert.IsTrue(moving.IsFrozen);
+            foreach (Vector2Int cell in built.Cells)
+                Assert.IsTrue(level2.Grid.IsIce(cell), $"冰墙经过的 {cell} 都应生成冰块");
 
             // 超过一个移动间隔（1 秒）仍不游走、格子不变
             yield return new WaitForSeconds(1.5f);

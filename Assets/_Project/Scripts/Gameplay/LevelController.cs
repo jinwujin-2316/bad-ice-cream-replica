@@ -725,7 +725,8 @@ namespace BadIceCream
         {
             if (!IsPlaying) return IceActionResult.Empty;
 
-            IceActionResult result = IceRules.Resolve(Grid, fromCell, facing, IsCellOccupiedByActor, IsCellOccupiedByFruit);
+            // 水果不挡冰墙射线：经过水果格时一并生成冰墙并冻住水果，继续向前直到墙/冰/角色/边界
+            IceActionResult result = IceRules.Resolve(Grid, fromCell, facing, IsCellOccupiedByActor);
             switch (result.Type)
             {
                 case IceActionType.Break:
@@ -769,7 +770,7 @@ namespace BadIceCream
             return false;
         }
 
-        /// <summary>功能扩展 v8：某格是否有水果（冰墙射线碰到它 → 覆盖该格并冻住水果，然后停止延伸）。</summary>
+        /// <summary>功能扩展 v8.1：某格是否有水果（该格生成冰墙时冻住水果，但不影响射线继续延伸）。</summary>
         private bool IsCellOccupiedByFruit(Vector2Int cell)
         {
             for (int i = 0; i < _fruits.Count; i++)
