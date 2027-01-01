@@ -22,6 +22,7 @@ namespace BadIceCream
     ///
     /// 模型与口径（写报告时要讲清楚）：
     ///   · 状态 = (玩家所在格, 剩余水果集合 bitmask)；水果走过即吃掉，所以「经过水果」自动计入收集
+    ///   · 关卡 fruitSpawns 里的水果按「出生格」计入（功能扩展 v6；不建模水果会移动，移动水果只作参考线）
     ///   · 可通行格 = 地图内且不是 '#'、不是 'B'（不建模空格破冰/造冰技能：初始冰砖按障碍处理；
     ///     游戏已支持冰技能后，本结果应理解为「不使用冰技能、无敌人」时的纯移动最优参考线）
     ///   · 不建模敌人：实际游玩时为了躲敌人只会走 ≥ 最少步数（可用冰技能改变路线，不改变参考线口径）
@@ -48,10 +49,20 @@ namespace BadIceCream
         public static SolveResult Solve(SO_LevelConfig level, int maxStates = DefaultMaxStates)
         {
             if (level == null) return new SolveResult { Note = "关卡资产为空" };
-            return Solve(level.grid, maxStates);
+
+            // 功能扩展 v6：关卡里额外摆放的水果（fruitSpawns）也计入水果集合——按其出生格当静态水果处理
+            Vector2Int[] extraFruits = null;
+            if (level.fruitSpawns != null && level.fruitSpawns.Length > 0)
+            {
+                var list = new List<Vector2Int>();
+                foreach (FruitSpawn spawn in level.fruitSpawns)
+                    if (spawn != null) list.Add(new Vector2Int(spawn.x, spawn.y));
+                if (list.Count > 0) extraFruits = list.ToArray();
+            }
+            return Solve(level.grid, maxStates, extraFruits);
         }
 
-        public static SolveResult Solve(string[] grid, int maxStates = DefaultMaxStates)
+        public static SolveResult Solve(string[] grid, int maxStates = DefaultMaxStates, Vector2Int[] extraFruitCells = null)
         {
             var watch = Stopwatch.StartNew();
             var result = new SolveResult();
@@ -99,6 +110,23 @@ namespace BadIceCream
                         }
                         fruitBit[cell] = fruitCount++;
                     }
+                }
+            }
+
+            // 额外水果（关卡 fruitSpawns）按出生格并入水果集合
+            if (extraFruitCells != null)
+            {
+                foreach (Vector2Int pos in extraFruitCells)
+                {
+                    if (pos.x < 0 || pos.x >= width || pos.y < 0 || pos.y >= height) continue;
+                    int cell = pos.y * width + pos.x;
+                    if (fruitBit[cell] >= 0) continue;   // 该格本来就是水果
+                    if (fruitCount >= MaxFruits)
+                    {
+                        result.Note = $"水果数量超过 {MaxFruits}，超出该求解器模型上限";
+                        return Finish(result, watch);
+                    }
+                    fruitBit[cell] = fruitCount++;
                 }
             }
 

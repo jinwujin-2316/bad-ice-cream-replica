@@ -3,7 +3,7 @@
 > 学习用复刻项目：用 Unity 6 + URP 2D 重做 Nitrome 经典小游戏《Bad Ice-Cream》的核心玩法（网格冰面 / 破冰 / 收集水果 / 躲避敌人）。
 > 不含任何原版美术与音频资源，画面全部使用占位图形，仅用于个人学习与作品集展示。
 
-**当前状态**：`L1.3 – L4.2 已达标` · `L4.3 已交付` → 功能扩展 v1 选关 + 多关推进 → v2 大地图 + 冰块实体 → v3 敌人封路巡逻 + 破整路冰 → v4 多敌人类型（范围追击 / 纯巡逻 / 哨兵）→ **功能扩展 v5：哨兵四向视野 + 2 格快速冲锋 + 技能冷却（冲锋后沿冲锋方向继续巡逻，v5.1 修正）；冰墙逐格生成/破坏（从玩家向外 0.1 秒/块；待运行验证；161 个测试全绿）**
+**当前状态**：`L1.3 – L4.2 已达标` · `L4.3 已交付` → 功能扩展 v1 选关与多关推进 → v2 大地图 + 冰块实体 → v3 封路巡逻 + 破整路冰 → v4 多敌人类型 → v5 哨兵四向冲锋/冷却 + 冰墙逐格动画（v5.1 冲锋后同向巡逻）→ **功能扩展 v6：水果配置化（`SO_FruitConfig`）+ 可自主移动的水果（静态原地不动 / 随机四向 1 秒 1 格，间隔外置配置；待运行验证；183 个测试全绿）**
 **仓库地址**：<https://github.com/jinwujin-2316/bad-ice-cream-replica>
 
 | 项 | 内容 |
@@ -78,6 +78,7 @@
 | 敌人封路巡逻 + 破整路冰（v3） | 敌人 BFS 找不到通往玩家的路（被冰墙/墙封死）时改为原地**左右优先、走不动再上下**巡逻，遇尽头/新冰掉头，路恢复立刻重新追击；空格破冰改为破坏面前**一整路连续冰块**（从贴紧起，遇缺口/非冰停止） | [x] 已交付（用户进入 v4 迭代） | `Core/PatrolRules`；`IceRules` Break 返回整条连续冰格 |
 | 多敌人类型（v4） | 敌人配置外置 `SO_EnemyConfig`（数值/外观/行为类型）+ `IEnemyBrain` 多态：**范围追击**（aggroRange 内追，范围外或封路改巡逻）、**纯巡逻**（不追人）、**哨兵**（巡逻时发现玩家 → 冲锋）；关卡 `'E'` = 默认敌人，`enemySpawns` 摆其它类型；校验器覆盖敌人表/默认敌人/摆放坐标 | [x] 已交付（用户进入 v5 迭代） | `Config/SO_EnemyConfig` + `EN_Chaser/EN_Patroller/EN_Sentry` 资产；`Core/AI/`（`IEnemyBrain`、`ChaserBrain`、`PatrollerBrain`、`SentryBrain`、工厂）；`EnemyAI` 纯外壳；`LevelValidator` 敌人校验 |
 | 哨兵四向冲锋 + 冷却、冰墙逐格动画（v5） | 哨兵**前/后/左/右四向**任一方向直视玩家（同排/同列、≤ viewRange、中间无墙/冰）即发动**快速冲锋**：连续快速移动 `chargeCells=2` 格（每格 `chargeStepDuration=0.08s` 补间与间隔），冲锋结束（走满或追不到中断）进入 `chargeCooldown=2.5s` 技能冷却（期间只巡逻不能再冲），**冷却/回到巡逻时沿刚才冲锋的方向继续走**（不会掉头回旧巡逻方向，v5.1 按反馈修正）；冷却结束后可再次冲锋；冰墙**生成/破坏**从玩家位置向远处**逐格 0.1 秒/块**弹出/收缩消失（逻辑冰层仍即时生效） | [ ] 待运行验证 | `SO_EnemyConfig` 加 `chargeCells/chargeStepDuration/chargeCooldown`；`IEnemyBrain` 加 `Tick/StepIntervalOverride/MoveDurationOverride`；`EnemyAI` 支持 Brain 改写节奏与冷却 tick；`SentryBrain` 四向视野 + 冲锋/冷却状态机；`IceBlock` 支持 `AppearDelay/BeginDisappear`；`LevelController.IceStaggerSeconds = 0.1f`；`EnemyBrainTests` 12 例（重写 + 冲锋后同向巡逻回归）+ 校验 +1 + PlayMode 逐格动画 1 例；**161 测试全绿**（EditMode 143 / PlayMode 18） |
+| 水果配置化 + 可移动水果（v6） | 水果类型外置 `SO_FruitConfig`（行为/节奏/外观）+ 关卡 `fruitSpawns` 摆放指定类型；两种水果：**静态**（原地不动）与**移动**（`Roam`：每 `moveInterval=1.0s` 随机向上/下/左/右走 1 格，补间 0.2s；墙/冰/其它水果/敌人挡路，四向全堵原地等；走到玩家格会被吃）；求解器把 `fruitSpawns` 按出生格计入 | [ ] 待运行验证 | `Config/SO_FruitConfig` + `FR_Static/FR_Moving` 资产；`Core/FruitRules`（四向随机选格纯逻辑）；`Gameplay/Fruit` 重写为配置驱动可移动实体；`LevelController` 按配置生成水果 + 移动占位/到达通知；`LevelSolver`/报告计入 fruitSpawns；校验器覆盖水果表/场景；`FruitRulesTests` 6 例 + `FruitBehaviorTests` 2 例 + 校验/求解新增；**183 测试全绿**（EditMode 163 / PlayMode 20） |
 
 **定级记录**
 
@@ -109,6 +110,7 @@
 | 2026-12-31 | 功能扩展 v4 待运行验证 | 多敌人类型：`SO_EnemyConfig` 资产 + `IEnemyBrain` 三个实现 + 关卡 `enemySpawns` + 校验扩展；`EnemyBrainTests` 11 例、`EnemyAiTypesTests` 2 例、校验器 +11 例；**158 测试全绿**（EditMode 141 / PlayMode 17） | 用户 Play：第 1 关识别范围追击者/巡逻者颜色与行为、第 2 关哨兵看见玩家冲锋、配置面板可调 |
 | 2027-01-01 | 功能扩展 v5 待运行验证 | 哨兵四向视野 + 2 格快速冲锋 + 2.5s 冷却（`SentryBrain` 重写、`IEnemyBrain` 支持节奏改写/Tick、`EnemyAI` 接入）；冰墙生成/破坏从玩家向外逐格 0.1s（`IceBlock` 延迟弹出/收缩消失）；**160 测试全绿**（EditMode 142 / PlayMode 18） | 用户 Play：四向被哨兵看见→快速冲 2 格→冷却→可再冲；造/破冰墙逐格动画 |
 | 2027-01-01 | 功能扩展 v5.1 修正（用户反馈） | 哨兵冲锋结束后改为**沿冲锋方向继续巡逻**（记录最后一步冲锋方向 → 巡逻轴/朝向同步），不再掉头回原巡逻方向；补横向/纵向回归测试；**161 测试全绿**（EditMode 143 / PlayMode 18） | 用户 Play 复验：站哨兵身后被冲一下，它应继续朝那边巡过去 |
+| 2027-01-01 | 功能扩展 v6 待运行验证 | 水果配置化 `SO_FruitConfig`（静态 / 随机四向移动，1 秒一格可配）；`FR_Static` / `FR_Moving` 资产；`FruitRules` 纯逻辑 + `Fruit` 可移动实体；`LV_02/03/04` 加移动水果并重算 par 18/27/44/51；**183 测试全绿**（EditMode 163 / PlayMode 20） | 用户 Play：看到绿色水果每秒随机走一格、被撞到（或你走到它脸上）能吃到；改 `FR_Moving.moveInterval` 生效 |
 
 ---
 
@@ -128,7 +130,7 @@
 
 ### 测试
 
-`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（现有 161 个用例全部通过，详见第 7 节；命令行跑法也在第 7 节）
+`Window > General > Test Runner` → EditMode / PlayMode → `Run All`（现有 183 个用例全部通过，详见第 7 节；命令行跑法也在第 7 节）
 
 ### 打包
 
@@ -178,16 +180,16 @@ DEVLOG.md                   # 开发日志（按迭代追加）
 
 **当前实际情况**（2026-12-31）：
 - `Assets/_Project/Scenes/Boot.unity`（Build Settings 唯一场景）：`Main Camera`（正交，Euler X=60°，**Size 6.5**，实色背景）；`Ground`（Plane **25×17** 单位，`M_Ground` 材质）；`Directional Light`、`Global Volume`、`Game`（挂 `LevelController`，运行时按关卡地图生成棋盘与实体）
-- `Assets/_Project/Scripts/Gameplay/`：`LevelGrid`（纯 C# 地图解析/坐标换算/可通行判断 + **动态冰层** `SetIce/IsIce/IsWall`，玩家、敌人、寻路共用）、`LevelController`（校验配置 → 按 `SO_LevelConfig.grid` 生成地板/墙 → 生成并管理实体 → **冰技能 `UseIceAction`：破冰/造冰墙并同步冰层** → 流程交由 `GameStateMachine`，对外只发事件、只订阅请求，不引用界面）、`PlayerController`（WASD/方向键网格移动 + **面向 `Facing`** + 空格触发冰技能）、`Fruit`（占位球体 + 悬浮动画）、`EnemyAI`（**功能扩展 v4 起是纯外壳**：按 `SO_EnemyConfig` 的节奏走格、每步委托 `IEnemyBrain`、到达后通知抓人、状态变化打 `[Enemy] 类型：状态` 日志——不再含具体 AI 逻辑）、`IceBlock`（**冰块实体**：地图 'B' 与玩家造冰墙共用；生成支持 `AppearDelay` 延迟弹出，破坏走 `BeginDisappear(delay)` 延迟收缩后自毁——从玩家位置逐格 0.1s 一块）
-- `Assets/_Project/Scripts/Core/`：`GameEvents`（强类型事件结构 + `GameState`（含 `LevelSelect`）/ `GameRequestType`（含 `StartLevel` / `NextLevel` / `BackToLevelSelect`））、`GameEventBus`（订阅/发布 + 最近 50 条事件流水，`DumpRecentTrace`）、`GameStateMachine`（状态白名单迁移）、`ScoreRules`（得分纯函数，便于单测）、`ProgressRules`（多关推进纯函数：解锁 / 每关最高分 / 过关记账）、`IceRules`（**空格冰技能纯逻辑**：贴紧冰 → Break 破坏面前一整路连续冰；否则 Build 一条冰墙到墙/冰/角色前）、`PatrolRules`（**敌人巡逻纯逻辑**：左右优先→上下，遇堵掉头/换轴/停下）、`Core/AI/`（**多敌人决策**：`IEnemyBrain`（含 `Tick` 冷却与 `StepIntervalOverride/MoveDurationOverride` 节奏改写）+ `ChaserBrain` 范围追击 / `PatrollerBrain` 纯巡逻 / `SentryBrain` 巡逻+**四向看见玩家 → 2 格快速冲锋 → 技能冷却** + `EnemyBrainFactory`）、`LevelSolver`（L4 关卡可解性 BFS 求解器：最少步数 / 状态数 / 耗时 / 路线）、`GridPathfinder`（L4.3 从 EnemyAI 抽出的 BFS 寻路，供敌人与性能基准共用）
+- `Assets/_Project/Scripts/Gameplay/`：`LevelGrid`（纯 C# 地图解析/坐标换算/可通行判断 + **动态冰层** `SetIce/IsIce/IsWall`，玩家、敌人、寻路共用）、`LevelController`（校验配置 → 按 `SO_LevelConfig.grid` 生成地板/墙 → 生成并管理玩家/水果/敌人/冰块实体（`'F'`/`fruitSpawns` 按水果配置生成；`'E'`/`enemySpawns` 按敌人配置生成）→ **冰技能 `UseIceAction`：破冰/造冰墙并同步冰层** → 流程交由 `GameStateMachine`，对外只发事件、只订阅请求，不引用界面）、`PlayerController`（WASD/方向键网格移动 + **面向 `Facing`** + 空格触发冰技能）、`Fruit`（**功能扩展 v6：配置驱动可移动水果**——按 `SO_FruitConfig` 决定 Static 原地不动或 Roam 每 `moveInterval` 秒随机向四向走一格；保留旋转/浮动表现；移动补间、到达通知、被吃回收）、`EnemyAI`（**功能扩展 v4 起是纯外壳**：按 `SO_EnemyConfig` 的节奏走格、每步委托 `IEnemyBrain`、到达后通知抓人、状态变化打 `[Enemy] 类型：状态` 日志——不再含具体 AI 逻辑）、`IceBlock`（**冰块实体**：地图 'B' 与玩家造冰墙共用；生成支持 `AppearDelay` 延迟弹出，破坏走 `BeginDisappear(delay)` 延迟收缩后自毁——从玩家位置逐格 0.1s 一块）
+- `Assets/_Project/Scripts/Core/`：`FruitRules`（**移动水果四向随机选格纯逻辑**：roll 起点+跳过墙/冰/被占）、`GameEvents`（强类型事件结构 + `GameState`（含 `LevelSelect`）/ `GameRequestType`（含 `StartLevel` / `NextLevel` / `BackToLevelSelect`））、`GameEventBus`（订阅/发布 + 最近 50 条事件流水，`DumpRecentTrace`）、`GameStateMachine`（状态白名单迁移）、`ScoreRules`（得分纯函数，便于单测）、`ProgressRules`（多关推进纯函数：解锁 / 每关最高分 / 过关记账）、`IceRules`（**空格冰技能纯逻辑**：贴紧冰 → Break 破坏面前一整路连续冰；否则 Build 一条冰墙到墙/冰/角色前）、`PatrolRules`（**敌人巡逻纯逻辑**：左右优先→上下，遇堵掉头/换轴/停下）、`Core/AI/`（**多敌人决策**：`IEnemyBrain`（含 `Tick` 冷却与 `StepIntervalOverride/MoveDurationOverride` 节奏改写）+ `ChaserBrain` 范围追击 / `PatrollerBrain` 纯巡逻 / `SentryBrain` 巡逻+**四向看见玩家 → 2 格快速冲锋 → 技能冷却** + `EnemyBrainFactory`）、`LevelSolver`（L4 关卡可解性 BFS 求解器：最少步数 / 状态数 / 耗时 / 路线）、`GridPathfinder`（L4.3 从 EnemyAI 抽出的 BFS 寻路，供敌人与性能基准共用）
 - `Assets/_Project/Editor/`：`LevelSolverMenu`（菜单 `Tools > Bad Ice-Cream > 关卡可解性校验` / `生成关卡可解性报告`；批处理 `BadIceCream.EditorTools.LevelSolverMenu.GenerateReport` / `RunAllLevels`）、`PerfBenchmark`（菜单 `性能基准（求解器 + 敌人寻路）`；批处理 `BadIceCream.EditorTools.PerfBenchmark.RunBenchmark`；写 `docs/reports/perf-benchmark.md`）
 - `Assets/_Project/Scripts/Save/`：`SaveData`（v2：version / bestScore / clearCount / highestUnlocked / levelBestScores）、`SaveService`（`persistentDataPath/save.json` 读写；v1→v2 自动迁移；无法识别的版本/损坏文件回退默认值并打 Warning；`OverridePath` 供测试）
 - 程序集：`Scripts/Game.Runtime.asmdef`、`Tests/EditMode/Game.Tests.EditMode.asmdef`、`Tests/PlayMode/Game.Tests.PlayMode.asmdef`
-- `Assets/_Project/Tests/`：`EditMode/` 12 个测试类 143 例（数值 / 校验（含敌人配置与摆放）/ 状态机 / 事件总线 / 网格（含动态冰层）/ 存档 / 关卡求解 / 敌人寻路 / 多关推进 / 冰技能规则 / 敌人巡逻 / **敌人 Brain `EnemyBrainTests`**），`PlayMode/` 4 个测试类 17 例（`BootFlowTests` 10 例；`SolverReplayTests` 2 例；`IceMechanicTests` 3 例；`EnemyAiTypesTests` 2 例：第 1 关生成默认范围追击 + 配置的巡逻者、第 2 关解锁后含哨兵 `SentryBrain`）
+- `Assets/_Project/Tests/`：`EditMode/` 13 个测试类 163 例（数值 / 校验（含敌人与水果配置及摆放）/ 状态机 / 事件总线 / 网格（含动态冰层）/ 存档 / 关卡求解（含 fruitSpawns）/ 敌人寻路 / 多关推进 / 冰技能规则 / 敌人巡逻 / 敌人 Brain / **水果移动规则 `FruitRulesTests`**），`PlayMode/` 5 个测试类 20 例（`BootFlowTests` 10 例；`SolverReplayTests` 2 例；`IceMechanicTests` 4 例；`EnemyAiTypesTests` 2 例；**`FruitBehaviorTests` 2 例：第 1 关静态水果不动、第 2 关移动水果 1 秒 1 格且同关静态不动**）
 - `docs/`：`ROADMAP.md`、`tech-review.md`（L4 一页技术复盘 + 3 层追问速答）、`reports/level-solvability.md`、`reports/level-curve.svg`、`reports/perf-benchmark.md`、`media/demo-60s.mp4`
 - `Assets/_Project/Scripts/UI/`：`UiKit`（统一配色/字号/锚点 + 文本、按钮、卡片工厂）、`UIRoot`（建 Canvas/EventSystem、持有五个视图、**订阅事件切界面、把按钮点击翻成 `GameRequestEvent`**，不认识 `LevelController`）、`MainMenuView`（开始游戏/退出/历史最高分+通关进度）、`LevelSelectView`（选关：已解锁可点、未解锁灰显、显示每关最高分与已通关数）、`HudView`（顶部条：剩余水果 / 关卡名与进度 / 得分 / 暂停按钮）、`PauseView`（继续/重新开始/返回主菜单）、`ResultView`（过关/被抓住/全部通关标题 + 得分/本关最高分 + 下一关/重来/选择关卡/返回主菜单）、`ErrorView`（配置校验失败面板）
-- `Assets/_Project/Scripts/Config/`：`SO_GameConfig`（全局数值 + 关卡表 + **敌人类型表/默认敌人**）、`SO_LevelConfig`（单关字符地图 + `parSteps` + **`enemySpawns` 额外敌人摆放**）、`SO_EnemyConfig`（**敌人类型**：行为/节奏/范围/视野/颜色/大小）、`LevelValidator`（校验：数值、敌人类型表、关卡地图、enemySpawns 坐标）
-- `Assets/_Project/Config/`：`SO_GameConfig.asset`、`LV_01.asset` ~ `LV_04.asset`（4 关，15×11 / 17×11 / 19×13 / 21×13，无内部墙）、`EN_Chaser.asset` / `EN_Patroller.asset` / `EN_Sentry.asset`（三种敌人类型；改数值/关卡/敌人只改这里）
+- `Assets/_Project/Scripts/Config/`：`SO_GameConfig`（全局数值 + 关卡表 + 敌人类型表/默认敌人 + **水果类型表/默认水果**）、`SO_LevelConfig`（单关字符地图 + `parSteps` + `enemySpawns` + **`fruitSpawns` 额外水果摆放**）、`SO_EnemyConfig`、**`SO_FruitConfig`**（水果类型：行为/移动节奏/颜色/大小）、`LevelValidator`（校验数值、敌人/水果类型表、关卡地图、两种 spawns 坐标与重叠）
+- `Assets/_Project/Config/`：`SO_GameConfig.asset`、`LV_01.asset` ~ `LV_04.asset`（4 关）、`EN_Chaser/EN_Patroller/EN_Sentry.asset`（三种敌人）、**`FR_Static/FR_Moving.asset`**（两种水果；改数值/关卡/敌人/水果只改这里）
 - 尚未创建：Prefabs（占位实体仍由代码生成）；`Assets/Scenes/SampleScene.unity` 为模板遗留，未加入构建
 
 ---
@@ -280,6 +282,8 @@ flowchart LR
 | `enemyMoveDuration` | 敌人走一格耗时（秒）**全局默认**（敌人资产填 0 时使用） | 0.22 | > 0 且 ≤ `enemyStepInterval` |
 | `enemies` | 敌人类型表 `SO_EnemyConfig[]` | `[EN_Chaser, EN_Patroller, EN_Sentry]` | 非空、元素非空、`enemyId` 不重复、节奏/范围/缩放参数合法 |
 | `defaultEnemy` | 地图字符 `'E'` 使用的默认敌人类型 | `EN_Chaser` | 非空且必须是 `enemies` 表里的一项 |
+| `fruits` | 水果类型表 `SO_FruitConfig[]` | `[FR_Static, FR_Moving]` | 非空、元素非空、`fruitId` 不重复、节奏/缩放参数合法 |
+| `defaultFruit` | 地图字符 `'F'` 使用的默认水果类型 | `FR_Static` | 非空且必须是 `fruits` 表里的一项 |
 | `scorePerFruit` | 每吃 1 个水果得分 | 100 | ≥ 0 |
 | `clearBonus` | 过关奖励分 | 200 | ≥ 0 |
 | `iceActionCooldown` | 空格破冰/造冰的最短间隔（秒） | 0.2 | ≥ 0 |
@@ -287,7 +291,7 @@ flowchart LR
 
 ### 6.2 `SO_LevelConfig`（关卡）
 
-资产：`Assets/_Project/Config/LV_01.asset` 等。字段：`levelId`（唯一 ID，报错定位用）、`displayName`、`grid`（字符地图）、`parSteps`（L4 可解性验证用，0 = 未设定）、**`enemySpawns`**（`EnemySpawn[]`：`enemy` 敌人类型资产 + `x` 列 / `y` 行，0 起；在指定空格额外摆放任意类型敌人，可与 `'E'` 默认敌人混放）。
+资产：`Assets/_Project/Config/LV_01.asset` 等。字段：`levelId`（唯一 ID，报错定位用）、`displayName`、`grid`（字符地图）、`parSteps`（L4 可解性验证用，0 = 未设定）、**`enemySpawns`**（`EnemySpawn[]`：`enemy` 敌人类型资产 + `x` 列 / `y` 行，0 起；在指定空格额外摆放任意类型敌人，可与 `'E'` 默认敌人混放）、**`fruitSpawns`**（`FruitSpawn[]`：`fruit` 水果类型资产 + `x` / `y`；在空格额外摆放指定类型水果，如移动水果，可与 `'F'` 默认水果混放）。
 
 `grid` 每个字符是一格：
 
@@ -296,7 +300,7 @@ flowchart LR
 | `.` | 空地 |
 | `#` | 不可破坏冰墙 |
 | `B` | 初始冰块：生成 `IceBlock` 实体，**可被空格破坏**；阻挡玩家与敌人寻路 |
-| `F` | 水果 |
+| `F` | 默认水果出生点：使用 `SO_GameConfig.defaultFruit`（当前是静态水果 `FR_Static`） |
 | `P` | 玩家出生点（每关恰好 1 个） |
 | `E` | 默认敌人出生点（至少 1 个）：使用 `SO_GameConfig.defaultEnemy`（当前是范围追击者 `EN_Chaser`） |
 
@@ -313,10 +317,22 @@ flowchart LR
 | `EN_Patroller` | Patroller 纯巡逻 | 0.60 / 0.25 | — | 橙 · 0.95 | `LV_01 (4,8)`、`LV_03 (16,2)` |
 | `EN_Sentry` | Sentry 巡逻+四向看见冲锋 | 0.50 / 0.20 | viewRange 7 · chargeCells 2 · chargeStep 0.08s · cooldown 2.5s | 红 · 1.08 | `LV_02 (13,2)`、`LV_03 (16,6)`、`LV_04 (2,8)` |
 
+### 6.4 `SO_FruitConfig`（水果类型，功能扩展 v6）
+
+资产：`Assets/_Project/Config/FR_Static.asset`、`FR_Moving.asset`。字段：`fruitId`（唯一）、`displayName`、`behavior`（`Static` 原地不动 / `Roam` 随机四向移动）、`moveInterval`（每隔多少秒走一格；`Roam` 必须 > 0；当前 1.0 = 一秒一格）、`moveDuration`（走一格补间秒，默认 0.2；须 ≤ `moveInterval`）、`color` / `scale`（占位外观）。
+
+| 资产 | 行为 | 节奏 | 外观 | 关卡摆放 |
+| --- | --- | --- | --- | --- |
+| `FR_Static` | Static 原地不动 | — | 红 · 1.0x | 所有 `'F'`（默认水果） |
+| `FR_Moving` | Roam 随机四向移动 | moveInterval 1.0s · moveDuration 0.2s | 绿 · 0.95x | `LV_02 (8,1)`、`LV_03 (10,2)`、`LV_04 (10,1)`（`fruitSpawns`） |
+
+**移动规则（`FruitRules`）**：每 `moveInterval` 秒掷一个 0–3 的随机数，从 上→下→左→右 的对应方向开始依次尝试，走第一个「可通行（不是墙/冰/越界）且没被其它水果或敌人占据」的邻格；四向都不行就原地等下一次；移动是补间（`moveDuration`）过去的，起点即更新格子，到达后若玩家在该格则被吃掉。
+
 **校验规则（`LevelValidator`）**：
 - 数值：见 6.1 表
 - 敌人类型：`defaultEnemy` 非空且在 `enemies` 表内；`enemies` 非空、元素非空、`enemyId` 非空不重复；`stepInterval/moveDuration ≥ 0`（0 回退全局默认）且 `moveDuration ≤ stepInterval`；`aggroRange/viewRange ≥ 0`；`chargeCells ≥ 1`；`chargeStepDuration ≥ 0`；`chargeCooldown ≥ 0`；`scale > 0`
-- 关卡：`grid` 非空；行数/宽度在 5–21；每行长度与第 1 行一致；**最外圈必须全是 `#`**；恰好 1 个 `P`；至少 1 个 `F`、至少 1 个 `E`；只允许 `. # B F P E`，非法字符报出「第 x 行第 y 列」；`levelId` 非空且不重复；`parSteps` ≥ 0；`enemySpawns` 元素非空且指定了 `enemy`、坐标在界内、落点必须是空地 `.`、不重复
+- 水果类型：`defaultFruit` 非空且在 `fruits` 表内；`fruits` 非空、元素非空、`fruitId` 非空不重复；`moveInterval/moveDuration ≥ 0`；`Roam` 时 `moveInterval > 0` 且实际 `moveDuration ≤ moveInterval`；`scale > 0`
+- 关卡：`grid` 非空；行数/宽度在 5–21；每行长度与第 1 行一致；**最外圈必须全是 `#`**；恰好 1 个 `P`；至少 1 个 `F`、至少 1 个 `E`；只允许 `. # B F P E`，非法字符报出「第 x 行第 y 列」；`levelId` 非空且不重复；`parSteps` ≥ 0；`enemySpawns` 元素非空且指定了 `enemy`、坐标在界内、落点必须是空地 `.`、不重复；`fruitSpawns` 同样校验（指定 `fruit`、界内、空地、不重复）且**不能与 `enemySpawns` 同格**
 - 失败行为：Console 逐条 `Debug.LogError("[Config] …")`，画面直接停在「**配置校验失败**」面板（最多列 12 条，其余看 Console），不生成棋盘与实体、不进主菜单
 
 ---
@@ -329,12 +345,12 @@ flowchart LR
 - 编辑器：`Window > General > Test Runner` → EditMode / PlayMode → `Run All`
 - 命令行：`Unity.exe -batchmode -runTests -testPlatform EditMode -projectPath <项目目录> -testResults Logs/editmode-results.xml`（PlayMode 把 `EditMode` 换成 `PlayMode`，建议去掉 `-nographics`）
 
-**当前 161 个用例全部通过**（2027-01-01 批处理实测：EditMode 143/143，PlayMode 18/18）
+**当前 183 个用例全部通过**（2027-01-01 批处理实测：EditMode 163/163，PlayMode 20/20）
 
 | 测试类 | 类型 | 覆盖内容 | 用例数 |
 | --- | --- | --- | --- |
 | `ScoreRulesTests` | 核心数值 | 吃果得分读配置、过关总分公式（3 果=500、0 果=200、线性缩放） | 4 |
-| `LevelValidatorTests` | 边界条件 / 配置校验 | 合法配置放行；空配置 / 短行 / 缺 P / 双 P / 边界非墙 / 非法字符（带行列定位）/ 无水果 / 无敌人 / 空 grid / 时长约束 / 负分 / 空关卡表 / 空引用 / 重复 levelId；**敌人校验**：缺默认敌人、默认敌人不在表内、空敌人表、enemyId 重复、敌人 move > step、负范围/缩放、**冲锋参数（chargeCells/chargeStepDuration/chargeCooldown）**；**enemySpawns**：空地通过、落在非空格报错、越界、空项/未指定类型、坐标重复 | 27 |
+| `LevelValidatorTests` | 边界条件 / 配置校验 | 合法配置放行；地图各类坏数据（行长/缺 P/多 P/边界非墙/非法字符/无水果/无敌人/空 grid 等）；**敌人**：缺默认敌人、不在表内、空表、id 重复、move>step、负范围/缩放、冲锋参数；**enemySpawns**：非空落点/越界/空项/重复；**水果**：缺默认水果、不在表内、空表、id 重复、Roam 缺间隔、补间>间隔、负值/缩放；**fruitSpawns**：空地通过、非空落点/越界/空项/重复、与 enemySpawns 重叠 | 40 |
 | `GameStateMachineTests` | 状态切换 | 9 条合法迁移成功（含 MainMenu→LevelSelect、LevelSelect→Playing）；24 条非法迁移被拒且状态不变（含 MainMenu→Playing 被禁、Result→LevelSelect 被禁）；完整通关路径；Result 无出口 | 36 |
 | `GameEventBusTests` | 事件总线 | 发布送达、退订生效、多订阅者、无订阅者不抛、异常订阅者隔离、流水含事件/载荷/发布方法、流水容量裁剪 | 7 |
 | `LevelGridTests` | 边界条件 | 地图解析（尺寸/出生点/水果/敌人）、可通行规则（墙/冰砖/越界）、**运行时冰层 SetIce 阻挡/恢复/IsWall/越界忽略**、格子↔世界坐标、坏地图抛异常 | 5 |
@@ -342,12 +358,14 @@ flowchart LR
 | `ProgressRulesTests` | 多关推进（功能扩展） | 修整对齐/裁剪/越界钳制、新档只解锁第 1 关、首通记录+解锁下一关、低分不算新纪录但计通关、高分刷新全局与本关纪录、最后一关不越界解锁、`HasNextLevel` 边界、空存档安全 | 10 |
 | `IceRulesTests` | 冰技能规则（功能扩展） | 造冰延伸到边界墙；遇已有冰停止不覆盖；遇水果/敌人停在它前面；贴紧冰 → **破坏一整路连续冰**；中间缺口不隔空打；到边界墙停止；对墙/越界/零方向无动作；竖向造冰 / 竖向破整列冰；空网格安全 | 10 |
 | `PatrolRulesTests` | 敌人巡逻（功能扩展） | 双轴都通时优先左右；单侧堵死时取可走侧方向；水平不通自动改上下；沿通道来回掉头（横/竖）；前方新冰会掉头；当前轴封死换另一轴；四面封死停在原地；Reset 后可重新巡逻；空网格安全 | 9 |
+| `FruitRulesTests` | 水果移动规则（功能扩展 v6） | roll 0–3 对应上/下/左/右、越界 roll 归一化；遇到墙顺延下一方向；跳过被其它角色占据格；跳过冰格；四向全堵返回 null（原地等）；空网格安全 | 6 |
 | `EnemyBrainTests` | 敌人 Brain（功能扩展 v4/v5/v5.1） | 范围追击：范围内追、范围外巡逻、aggroRange=0 不限距、封路转巡逻；纯巡逻不追人；哨兵：**前/后/左/右四向看见玩家均触发冲锋**、冲锋 2 格（步进/补间改为 0.08s）→ 冷却期间只能巡逻（节奏回默认）→ 冷却结束（Tick）可再次冲锋、超距不冲、被冰挡视线不冲、冲锋中被封路 → 中断并进入冷却、**冲锋结束后沿冲锋方向继续巡逻（横向向左/纵向向上回归）**；工厂按 behavior 创建、空配置降级不崩 | 12 |
-| `LevelSolverTests` | 关卡可解性（L4） | 两水果最少 6 步且路线逐步合法、同输入结果确定、不可解上报、状态上限如实上报、路过水果自动收集、冰砖视为墙、非法输入说明、**配置里的全部关卡可解** | 8 |
+| `LevelSolverTests` | 关卡可解性（L4 / v6） | 两水果最少 6 步且路线逐步合法、同输入结果确定、不可解上报、状态上限如实上报、路过水果自动收集、冰砖视为墙、非法输入说明、**配置里的全部关卡可解**、**关卡 fruitSpawns 水果计入求解（4 步→8 步）** | 9 |
 | `BootFlowTests` | 对局流程（PlayMode） | 启动进主菜单；开始游戏进选关→点第 1 关开局；暂停/继续（含暂停中重复暂停）；吃完水果过关写档（含 `highestUnlocked` / 本关最高分）+ 重来重置；**过关→下一关加载第 2 关**；**最后一关过关标记「全部通关」且下一关不重载**；锁定/越界关卡被拒绝；被抓不写档；返回主菜单 / 回选关 | 10 |
 | `SolverReplayTests` | 验证闭环（PlayMode） | 求解器最优路线交给真实 `PlayerController.TryStep` 逐格执行（无敌人）：**实测步数 = 理论最少步数、得分 = 满分**；配置里全部关卡可解 | 2 |
 | `IceMechanicTests` | 冰块机制（PlayMode） | 初始 `B` 生成等量 `IceBlock` 实体且不可通行；空格造冰墙与规则判定一致、阻断玩家移动（更新面向）、再按**破坏整路冰**恢复通行；空格入口冷却生效、非游玩状态无效；**生成/破坏逐格动画**：第 i 格延迟 = i × 0.1s（从玩家向外），破坏时逻辑立即解除、实体收缩消失后销毁 | 4 |
 | `EnemyAiTypesTests` | 多敌人类型（PlayMode） | 第 1 关：`'E'` 生成默认范围追击者（ChaserBrain）+ `enemySpawns` 生成巡逻者（PatrollerBrain），敌人数/坐标/配置/Brain 类型一致；预置解锁存档进第 2 关：含哨兵（SentryBrain） | 2 |
+| `FruitBehaviorTests` | 水果行为（PlayMode / v6） | 第 1 关默认水果为静态（配置驱动、1.15s 内不移动）；预置解锁进第 2 关：存在 `Roam` 水果（`MoveInterval=1s`、`MoveDuration=0.2s`），0.4s 内未动、累计 1.5s 后已移动且格子变化，同关静态水果不动 | 2 |
 | `GridPathfinderTests` | 敌人寻路（L4.3） | 直走走廊、横墙绕行、不可达返回 null、同格/墙体/空网格返回 null、真实关卡上第一步让曼哈顿距离严格减小 | 5 |
 
 > **跑测试时 Console 看到 1 条红 Error + 2 条黄 Warning 是正常现象**：分别是 `GameEventBusTests` 故意让订阅者抛异常（验证异常隔离，`LogAssert.Expect` 捕获）与 `SaveServiceTests` 的坏档 / 旧版本用例（验证回退默认值 + Warning）。Test Runner 仍全绿；正常 Play 游戏时不会出现。
@@ -370,8 +388,9 @@ flowchart LR
 
 **模型与口径（写结论前先声明）**
 - 状态 = (玩家格, 剩余水果集合 bitmask)；走过水果即吃掉，自动计入收集
-- 可通行 = 地图内且不是 `#`、不是 `B`（当前版本冰砖不可破坏）
-- **不建模敌人** → 输出是**理论下界**；实际游玩为了躲敌人只会走 ≥ 最少步数
+- 可通行 = 地图内且不是 `#`、不是 `B`（`B` 按不可通行障碍；不建模空格破冰/造冰技能）
+- **不建模敌人** → 结果为「不使用冰技能、无敌人」的纯移动最短参考线；实际游玩为躲敌人只会更长
+- **不建模水果移动**（v6）：`fruitSpawns` 的移动水果按**出生格**当作静态水果计入（实际会走开 → 含移动水果的关卡理论步数仅作参考线）
 - 状态上限 2,000,000；超限如实报「未能在上限内求解」，不假装有结论
 - 邻居固定顺序 上→下→左→右 → 同一张图永远得到同样的步数、状态数与路线（可复现）
 - par = 设计目标（期望玩家大致步数）；容错 par−最优 4–6 步为「合理」，最优 > par 判「目标不可行」，最优 < par 的 60% 判「偏松」
@@ -381,28 +400,29 @@ flowchart LR
 **怎么跑**
 - 编辑器菜单：`Tools > Bad Ice-Cream > 关卡可解性校验（输出到 Console）` / `生成关卡可解性报告（写入 docs/reports）`
 - 批处理：`Unity.exe -batchmode -nographics -quit -projectPath <项目> -executeMethod BadIceCream.EditorTools.LevelSolverMenu.GenerateReport -logFile Logs/solver.log`
-- 自动回放对照：PlayMode `SolverReplayTests` 把最优路线交给真实的 `PlayerController.TryStep` 逐格执行（拿掉敌人），断言 **实测步数 = 理论 26 步、得分 = 500**
+- 自动回放对照：PlayMode `SolverReplayTests` 把最优路线交给真实的 `PlayerController.TryStep` 逐格执行（拿掉敌人），断言 **实测步数 = 理论 15 步（v6 后 LV_01 仍是 3 个静态水果）、得分 = 500**
 
 **最终报告**：`docs/reports/level-solvability.md`（自动生成）+ `docs/reports/level-curve.svg`（步数 / 状态数柱状图）
 
 | 关卡 | 名称 | 尺寸 | 水果 | 敌人 | 初始冰 | par | 理论最少步数 | 搜索状态 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `LV_01` | 第一关 | 15×11 | 3 | 1 | 2 | 18 | 15 | 310 | 合理（容错 3 步，83.33%） |
-| `LV_02` | 第二关 | 17×11 | 4 | 2 | 2 | 25 | 21 | 1398 | 合理（容错 4 步，84.00%） |
-| `LV_03` | 第三关 | 19×13 | 5 | 2 | 3 | 35 | 30 | 3133 | 合理（容错 5 步，85.71%） |
-| `LV_04` | 第四关 | 21×13 | 6 | 3 | 2 | 40 | 34 | 7333 | 合理（容错 6 步，85.00%） |
+| `LV_02` | 第二关 | 17×11 | 5（+1 移动） | 2 | 2 | 27 | 23 | 2456 | 合理（容错 4 步，85.19%） |
+| `LV_03` | 第三关 | 19×13 | 6（+1 移动） | 2 | 3 | 44 | 38 | 9532 | 合理（容错 6 步，86.36%） |
+| `LV_04` | 第四关 | 21×13 | 7（+1 移动） | 3 | 2 | 51 | 44 | 22517 | 合理（容错 7 步，86.27%） |
 
-全部 4 关可解。**（功能扩展 v2：关卡放大且去掉内部墙后重算；步数 15→21→30→34、状态数 310→1398→3133→7333 均单调递增）**
+全部 4 关可解。**（功能扩展 v6：给 LV_02/03/04 各加 1 个移动水果（fruitSpawns，求解按出生格当静态计入）后重算；步数 15→23→38→44、状态数 310→2456→9532→22517 均单调递增）**
 
 **模拟结论与调整记录**
 1. **L4.2（13×9 四关版）**：首轮发现 3 关 par 偏松（最优只占 42–52%）、步数 26/26/27/28 不涨 → 补水果并收紧 par；复算步数收敛到 32，真正单调上升的是搜索状态数 321→596→1216→1826 → 得出「最少步数不是唯一难度指标」
 2. **功能扩展 v2（放大地图 + 去内墙后）**：4 关重新设计为 15×11 / 17×11 / 19×13 / 21×13（仅保留边界墙），复算步数 **15→21→30→34**、状态数 **310→1398→3133→7333**（均单调），按约 1.15–1.18 倍设 par 18/25/35/40，全部「合理」
+3. **功能扩展 v6（加移动水果后）**：LV_02/03/04 各通过 `fruitSpawns` 增加 1 个移动水果；求解器按出生格计入，复算步数 **15→23→38→44**、状态数 **310→2456→9532→22517**，par 收紧为 **18/27/44/51**（约 1.15–1.18 倍），全部「合理」
 
-**偏差边界**：① 无敌人（回放测试证明无敌人时实测 = 理论步数）；② **冰技能不在模型内**：求解器把 `B` 当障碍、不计空格破冰/造冰，因此该步数是「不使用冰技能、无敌人」时的纯移动最短参考线（玩家可破冰走捷径或造冰封路，路线会变）；③ par 是设计目标而非玩家实测均值
+**偏差边界**：① 无敌人（回放测试证明无敌人时实测 = 理论步数）；② **冰技能不在模型内**：求解器把 `B` 当障碍、不计空格破冰/造冰，因此该步数是「不使用冰技能、无敌人」时的纯移动最短参考线（玩家可破冰走捷径或造冰封路，路线会变）；③ **水果移动不在模型内**（v6）：移动水果按出生格当静态水果计入，实际它会自己走；④ par 是设计目标而非玩家实测均值
 
 **复盘与佐证（L4.3）**
 - 一页技术复盘（问题 → 方案 → 数据 → 收获 + **3 层追问速答**）：[docs/tech-review.md](docs/tech-review.md)
-- 性能基准（第二佐证）：[docs/reports/perf-benchmark.md](docs/reports/perf-benchmark.md) —— 功能扩展 v2 放大关卡后重跑：4 关求解合计 ≈ 2–3 ms/轮（单轮 800 次求解均摊，LV_04 7333 状态最慢）；敌人寻路（`GridPathfinder`）平均约 23–31 µs/次（不同批次有波动），占 450 ms 步进间隔 < 0.01% → 仍不需要「玩家 BFS 距离场」优化；改配置复算 ≈ 7 s（含 Unity 启动）
+- 性能基准（第二佐证）：[docs/reports/perf-benchmark.md](docs/reports/perf-benchmark.md) —— 功能扩展 v6 加移动水果后重跑：4 关求解合计 ≈ 6–8 ms/轮（单轮 800 次求解均摊，LV_04 22517 状态最慢）；敌人寻路（`GridPathfinder`）平均约 19–31 µs/次（不同批次有波动），占 450 ms 步进间隔 < 0.01% → 仍不需要「玩家 BFS 距离场」优化；改配置复算 ≈ 7 s（含 Unity 启动）
 - 注：`docs/tech-review.md` 是 L4.3 时 13×9 版本的快照（数据未回改），最新数值以本节和 `docs/reports/` 为准
 
 ---
@@ -426,6 +446,7 @@ flowchart LR
 ## 11. 已知问题
 
 - [ ] 被抓一次即失败（无命数）；空格冰技能已实现（破整路冰/造冰墙），但没有冰封水果、没有冰技能音效/特效（仅生成弹出动画）
+- [ ] 移动水果只做「随机四向走一格」：不会寻路、不会躲玩家（走到玩家格反而会被吃）、没有冻住/推走等交互；求解器不建模水果移动（按出生格当静态计入）；水果目前只用球体颜色/大小区分（红=静态、绿=移动，无贴图/动画）
 - [ ] 三个敌人类型目前只靠占位方块的颜色/大小区分（无贴图/动画）；哨兵「看见」是**前后左右同排/同列直线** + 无墙/冰遮挡（不是扇形/拐角视野）；范围追击者的范围是曼哈顿距离；纯巡逻不会主动追人；哨兵冷却期间只巡逻不冲锋（沿冲锋方向继续巡，遇障碍再按巡逻规则掉头/换轴）；冰墙逐格生成/破坏动画目前只有缩放，没有粒子/音效
 - [ ] 关卡可解性求解器不建模敌人与冰技能（`B` 按障碍、不计破冰/造冰）；敌人与冰技能建模在后续版本再做
 - [ ] 存档只记录最高分 / 通关次数 / 每关最高分 / 解锁进度（没有设置项）；选关界面用固定 2 列/3 列布局，关卡超过 6 个需要调整布局

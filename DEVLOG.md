@@ -995,3 +995,49 @@
 - [ ] 待用户 Play 复验：站在哨兵身后，被它冲一下后观察它是否继续朝你原来的方向巡逻（而不是立刻掉头往回走）；冷却结束后仍可再次冲锋
 
 **提交**：`fix: 哨兵冲锋结束后沿冲锋方向继续巡逻（v5.1，按用户反馈）`
+
+---
+
+## 2027-01-01 · [功能扩展 v6 待运行验证] 水果配置化 + 可自主移动的水果（静态 / 随机四向 1 秒 1 格）
+
+**需求**：提取水果配置；水果变成可自主移动的实体；两种水果——①原地不动；②随机向四边移动（一秒一格，间隔也放配置里）。
+
+**提交**：`feat: 功能扩展 v6——SO_FruitConfig + 可移动水果（静态 / 随机四向）`
+
+### 一、照旧套路：配置 → 纯逻辑 → 实体 → 控制器 → 校验 → 测试/复算
+1. **配置外置**
+   - `SO_FruitConfig`（新）：`fruitId`、`displayName`、`behavior`（`Static` / `Roam`）、`moveInterval`（秒/格，`Roam` 要求 >0）、`moveDuration`（补间秒，默认 0.2，须 ≤ interval）、`color` / `scale`
+   - 资产：`FR_Static`（红·1.0x，默认水果）、`FR_Moving`（绿·0.95x，`moveInterval=1.0`、`moveDuration=0.2`）
+   - `SO_GameConfig` 加 `fruits`（类型表）+ `defaultFruit`（`'F'` 用，= `FR_Static`）；`SO_LevelConfig` 加 `fruitSpawns`（`FruitSpawn { fruit, x, y }`），与 v4 的 `enemySpawns` 同构，可在一关混放多类型水果
+   - 关卡摆放：`LV_02 (8,1)`、`LV_03 (10,2)`、`LV_04 (10,1)` 各 1 个移动水果（`LV_01` 保持全静态，作为自动回放的精确对照基线）
+2. **纯逻辑 `Core/FruitRules`（新）**：`PickNextCell(grid, cell, roll, isBlockedByActor)`——按 roll ∈ [0,4) 决定起点方向（顺序 上→下→左→右），循环尝试 4 个方向，返回第一个「可通行且未被角色占据」的邻格；全堵返回 null（原地等）；roll 取模支持负数
+3. **实体 `Fruit` 重写**：
+   - `Init(controller, cell, SO_FruitConfig)`；暴露 `Config / Behavior / IsRoaming / MoveInterval / MoveDuration / MoveCount / IsMoving`
+   - `Roam`：`_timer += deltaTime`，达到 `moveInterval` 时 `Random.Range(0,4)` 掷骰 → `FruitRules.PickNextCell`；成功则更新 `Cell`、补间到目标格（`MoveDuration`），到达后 `LevelController.OnFruitEnteredCell`（若玩家在该格 → 被吃）
+   - 移动中/非游玩（菜单/暂停/结算）冻结移动；保留旋转 + 上下浮动；墙/冰由 `grid.IsWalkable` 拦，其它水果/敌人由 `LevelController.IsBlockedByActorForFruit` 拦
+4. **`LevelController`**：地图 `'F'` → `defaultFruit`、`fruitSpawns` → 指定配置生成水果（`SpawnFruit`，按 `color` 缓存材质、按 `scale` 缩放）；新增 `Fruits` 只读列表、`IsBlockedByActorForFruit`、`OnFruitEnteredCell`；冰技能射线的「角色占位」已经用 `_fruits`，自动尊重移动水果当前位置
+5. **校验 `LevelValidator`**：水果类型（缺默认水果、不在表内、空表、`fruitId` 重复、负间隔/补间、`Roam` 缺间隔、补间 > 间隔、缩放 ≤ 0）；`fruitSpawns`（非空项、指定类型、界内、落点必须 `.`、不重复、**不能与 enemySpawns 同格**）
+6. **求解器/报告同步**：`LevelSolver.Solve(SO_LevelConfig)` 把 `fruitSpawns` 的出生格计入水果集合（新重载 `Solve(grid, maxStates, extraFruitCells)`）；报告口径加一条「不建模水果移动：移动水果按出生格当静态水果计入」；`LevelSolverMenu` 水果计数含 `fruitSpawns`；重算新 par：**LV_01 15 步/310 状态/par 18（不变）；LV_02 23/2456/par 27；LV_03 38/9532/par 44；LV_04 44/22517/par 51**，全部「合理」（83–86%）；同步重生成 `level-solvability.md`、`level-curve.svg`、`perf-benchmark.md`（4 关求解 ≈ 6–8 ms/轮）
+
+### 二、关键决定与取舍
+- **与敌人同构（配置表 + 默认类型 + spawn 列表 + 枚举行为）**：项目里已有成熟模式就不另造新写法；以后加第三种水果（比如「被追会逃」）只是加枚举 + 行为分支
+- **随机移动用「roll 传参」而不是在规则里调 Random**：规则保持纯函数可复现测试；随机数只在 `Fruit` 里掷
+- **随机 = 四向等概率**：不做避让/远离玩家等智能行为（符合「随机」字面）；被围住就原地等
+- **移动水果允许踩到玩家格**：到达时由 `OnFruitEnteredCell` 判定吃掉，符合「撞上就收」直觉；其它水果/敌人则视为挡路（避免两个水果叠在同格导致吃一半的歧义）
+- **`LV_01` 不放移动水果**：`SolverReplayTests` 用最优路线真实回放，必须与求解器静态模型严格一致；移动水果的关卡不参与回放对照，只在报告里注明口径
+- **测试辅助统一用 `lc.Fruits`**：`BootFlowTests` 原来遍历 `Grid.FruitCells` 清水果，现在 `fruitSpawns` 的水果不在网格里，改为遍历实体列表，两处旧用例同步修正
+
+### 三、验证
+- [x] Roslyn 编译 exit 0
+- [x] 新增 `FruitRulesTests` 6 例（roll 起点顺序 / 负 roll 归一 / 墙顺延 / 被占跳过 / 冰跳过 / 全堵 null / 空网格）
+- [x] `LevelValidatorTests` +13 例（27→40）：水果类型与 fruitSpawns 各类坏配置、与 enemySpawns 重叠
+- [x] `LevelSolverTests` +1 例（8→9）：`Solve(level)` 计入 fruitSpawns（4 步→8 步）
+- [x] PlayMode 新增 `FruitBehaviorTests` 2 例：第 1 关静态水果配置驱动且 1.15s 不动；第 2 关有 `Roam` 水果（`MoveInterval=1s`、`MoveDuration=0.2s`），0.4s 没动、累计 1.5s 后动过且格子变化，同关静态不动
+- [x] `BootFlowTests` 改用 `lc.Fruits` 清水果（`fruitSpawns` 水果也计入）；全套回归
+- [x] 批处理实测：**EditMode 163/163、PlayMode 20/20（合计 183）全部通过**
+- [ ] **待用户手动验收**：
+  1. 第 1 关：水果全红、原地不动（旋转/浮动照旧）
+  2. 第 2/3/4 关：能看到 1 个**绿色稍小**的移动水果，每约 1 秒随机向上/下/左/右走一格（0.2s 滑过去）；撞到墙/冰/其它水果/敌人会换方向或原地等
+  3. 走到移动水果所在格（或在它走到你身上时）能正常吃掉，剩余水果数/得分照常；吃完全部水果过关
+  4. 改 `Assets/_Project/Config/FR_Moving.asset` 的 `moveInterval`（如改 0.5 更快 / 2 更慢）或把某关 `fruitSpawns` 里它的 `x/y` 换位置 → Play 生效；故意把 `defaultFruit` 置空或 `fruitSpawns` 放到非空格 → 出现「配置校验失败」面板
+  5. 原流程回归：三种敌人（哨兵四向冲锋/冷却/同向巡逻）、空格造/破冰与逐格 0.1s 动画、选关/过关/暂停/重来正常，Console 无红色报错

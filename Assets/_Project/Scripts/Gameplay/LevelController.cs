@@ -66,6 +66,9 @@ namespace BadIceCream
 
         public int TotalFruits { get; private set; }
         public int RemainingFruits => _fruits.Count;
+
+        /// <summary>当前存活的水果实体（测试/调试用；移动水果的 Cell 会随移动更新）。</summary>
+        public IReadOnlyList<Fruit> Fruits => _fruits;
         public int Score { get; private set; }
 
         private readonly List<Fruit> _fruits = new List<Fruit>();
@@ -74,6 +77,8 @@ namespace BadIceCream
         private readonly GameStateMachine _fsm = new GameStateMachine();
         // 功能扩展 v4：每种敌人类型按配置的 color 缓存一份占位材质
         private readonly Dictionary<SO_EnemyConfig, Material> _enemyMats = new Dictionary<SO_EnemyConfig, Material>();
+        // 功能扩展 v6：每种水果类型按配置的 color 缓存一份占位材质
+        private readonly Dictionary<SO_FruitConfig, Material> _fruitMats = new Dictionary<SO_FruitConfig, Material>();
         private Transform _entitiesRoot;
         private float _iceActionCooldownTimer;
         private GameEventBus _events;
@@ -418,14 +423,21 @@ namespace BadIceCream
             Player = playerGo.AddComponent<PlayerController>();
             Player.Init(this, Grid.PlayerStart);
 
-            // 实体 2：水果
+            SO_LevelConfig level = CurrentLevel;
+
+            // 实体 2：水果（功能扩展 v6）
+            //   地图字符 'F' → SO_GameConfig.defaultFruit（默认水果类型，如静态水果）
+            //   关卡 fruitSpawns 列表 → 指定水果类型（如会移动的水果）
             foreach (Vector2Int cell in Grid.FruitCells)
+                SpawnFruit(cell, config.defaultFruit);
+
+            if (level != null && level.fruitSpawns != null)
             {
-                var fruitGo = CreatePrimitive(PrimitiveType.Sphere, $"Fruit_{cell.x}_{cell.y}", entitiesRoot,
-                    Grid.CellToWorld(cell, FruitY), Vector3.one * 0.52f, _fruitMat);
-                var fruit = fruitGo.AddComponent<Fruit>();
-                fruit.Init(cell);
-                _fruits.Add(fruit);
+                foreach (FruitSpawn spawn in level.fruitSpawns)
+                {
+                    if (spawn == null || spawn.fruit == null) continue;
+                    SpawnFruit(new Vector2Int(spawn.x, spawn.y), spawn.fruit);
+                }
             }
 
             // 实体 3：敌人（功能扩展 v4）
@@ -435,7 +447,6 @@ namespace BadIceCream
             foreach (Vector2Int cell in Grid.EnemyStarts)
                 enemies.Add(SpawnEnemy(cell, config.defaultEnemy));
 
-            SO_LevelConfig level = CurrentLevel;
             if (level != null && level.enemySpawns != null)
             {
                 foreach (EnemySpawn spawn in level.enemySpawns)
@@ -471,6 +482,50 @@ namespace BadIceCream
             mat = CreateMaterial(enemyConfig.color);
             _enemyMats[enemyConfig] = mat;
             return mat;
+        }
+
+        // ---------- 水果（功能扩展 v6：配置驱动 / 可移动） ----------
+
+        /// <summary>按水果配置生成一个水果：外观（颜色/大小）与行为（静态/移动、间隔）都来自 SO_FruitConfig。</summary>
+        private Fruit SpawnFruit(Vector2Int cell, SO_FruitConfig fruitConfig)
+        {
+            float scale = fruitConfig != null && fruitConfig.scale > 0f ? fruitConfig.scale : 1f;
+            string id = fruitConfig != null && !string.IsNullOrEmpty(fruitConfig.fruitId) ? fruitConfig.fruitId : "F";
+            var fruitGo = CreatePrimitive(PrimitiveType.Sphere, $"Fruit_{id}_{cell.x}_{cell.y}", _entitiesRoot,
+                Grid.CellToWorld(cell, FruitY), Vector3.one * (0.52f * scale), GetFruitMaterial(fruitConfig));
+            var fruit = fruitGo.AddComponent<Fruit>();
+            fruit.Init(this, cell, fruitConfig);
+            _fruits.Add(fruit);
+            return fruit;
+        }
+
+        private Material GetFruitMaterial(SO_FruitConfig fruitConfig)
+        {
+            if (fruitConfig == null) return _fruitMat;
+            if (_fruitMats.TryGetValue(fruitConfig, out Material mat) && mat != null) return mat;
+            mat = CreateMaterial(fruitConfig.color);
+            _fruitMats[fruitConfig] = mat;
+            return mat;
+        }
+
+        /// <summary>移动水果想走进某格时查询：被其它水果或敌人占着就不能走（墙/冰由 LevelGrid.IsWalkable 挡）。</summary>
+        public bool IsBlockedByActorForFruit(Vector2Int cell, Fruit self)
+        {
+            for (int i = 0; i < _fruits.Count; i++)
+                if (_fruits[i] != null && !ReferenceEquals(_fruits[i], self) && _fruits[i].Cell == cell) return true;
+            if (Enemies != null)
+            {
+                foreach (EnemyAI enemy in Enemies)
+                    if (enemy != null && enemy.Cell == cell) return true;
+            }
+            return false;
+        }
+
+        /// <summary>水果移动到某格后通知：若玩家在那一格（水果撞上玩家）就被吃掉。</summary>
+        public void OnFruitEnteredCell(Vector2Int cell, Fruit fruit)
+        {
+            if (!IsPlaying || fruit == null) return;
+            if (Player != null && Player.Cell == cell) CollectFruitAt(cell);
         }
 
         // ---------- 冰块机制（功能扩展：空格破冰 / 造冰墙） ----------

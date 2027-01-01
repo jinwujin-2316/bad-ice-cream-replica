@@ -111,7 +111,7 @@ namespace BadIceCream.EditorTools
                     DisplayName = level.displayName,
                     Width = grid.Length > 0 ? grid[0].Length : 0,
                     Height = grid.Length,
-                    Fruits = CountChar(grid, 'F'),
+                    Fruits = CountChar(grid, 'F') + CountFruitSpawns(level),
                     Enemies = CountChar(grid, 'E'),
                     Ice = CountChar(grid, 'B'),
                     Par = level.parSteps,
@@ -119,6 +119,15 @@ namespace BadIceCream.EditorTools
                 });
             }
             return rows;
+        }
+
+        private static int CountFruitSpawns(SO_LevelConfig level)
+        {
+            if (level == null || level.fruitSpawns == null) return 0;
+            int n = 0;
+            foreach (FruitSpawn spawn in level.fruitSpawns)
+                if (spawn != null) n++;
+            return n;
         }
 
         private static int CountChar(string[] grid, char ch)
@@ -159,6 +168,7 @@ namespace BadIceCream.EditorTools
             sb.AppendLine();
             sb.AppendLine("- 可通行 = 地图内且不是 `#`、不是 `B`（求解器**不建模冰技能**：初始冰砖按不可通行障碍处理，玩家按空格破冰/造冰不在模型内）");
             sb.AppendLine("- **不建模敌人**：结果是「不使用冰技能、无敌人」时的最短路线；有敌人时需要绕路/等待，实际步数只会更长");
+            sb.AppendLine("- **不建模水果移动**：会移动的水果按**出生格**当作静态水果计入（实际会走开，因此对含移动水果的关卡，理论步数仅作参考线）");
             sb.AppendLine("- 状态上限 2,000,000；超限如实报「未能在上限内求解」，不把超限当不可解");
             sb.AppendLine("- 邻居顺序固定 上→下→左→右：同一张图永远得到同样的步数与路线（可复现）");
             sb.AppendLine("- 搜索状态数 = BFS 去重后的 (玩家位置, 剩余水果集合) 状态数；水果越多，状态空间按 2^水果数 增长");

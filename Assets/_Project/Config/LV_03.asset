@@ -28,7 +28,11 @@ MonoBehaviour:
   - '#.........B.......#'
   - '#....F.......F....#'
   - '###################'
-  parSteps: 35
+  parSteps: 44
+  fruitSpawns:
+  - fruit: {fileID: 11400000, guid: 082e74f9c5209640e5d1bc02f00062bf, type: 2}
+    x: 10
+    y: 2
   enemySpawns:
   - enemy: {fileID: 11400000, guid: 4e8e4818af28540d1b6936997fc7e037, type: 2}
     x: 16

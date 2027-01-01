@@ -57,12 +57,22 @@ namespace BadIceCream.Tests
             lc.Events.Publish(new GameRequestEvent(GameRequestType.StartLevel, "test", index));
         }
 
+        private static void ClearAllFruits(LevelController lc)
+        {
+            var snapshot = new List<Fruit>(lc.Fruits);
+            foreach (Fruit fruit in snapshot)
+                if (fruit != null) lc.OnPlayerEnteredCell(fruit.Cell, lc.Player);
+        }
+
         private static int CountFruits(SO_LevelConfig level)
         {
             int count = 0;
             foreach (string row in level.grid)
                 foreach (char ch in row)
                     if (ch == 'F') count++;
+            if (level.fruitSpawns != null)
+                foreach (FruitSpawn spawn in level.fruitSpawns)
+                    if (spawn != null) count++;
             return count;
         }
 
@@ -143,9 +153,8 @@ namespace BadIceCream.Tests
             int total = lc.TotalFruits;
             Assert.GreaterOrEqual(total, 1);
 
-            // 依次触发每个水果格：等价于玩家依次走到水果上
-            foreach (Vector2Int cell in lc.Grid.FruitCells)
-                lc.OnPlayerEnteredCell(cell, lc.Player);
+            // 依次触发每个水果所在格（含 fruitSpawns 摆的水果）：等价于玩家依次走到水果上
+            ClearAllFruits(lc);
 
             Assert.AreEqual(GameState.Result, lc.CurrentState, "吃完水果应进入结算");
             Assert.AreEqual(0, lc.RemainingFruits);
@@ -183,8 +192,7 @@ namespace BadIceCream.Tests
 
             OpenLevelSelect(lc);
             StartLevel(lc, 0);
-            foreach (Vector2Int cell in lc.Grid.FruitCells)
-                lc.OnPlayerEnteredCell(cell, lc.Player);
+            ClearAllFruits(lc);
 
             Assert.IsTrue(finished, "过关应发布结算事件");
             Assert.IsTrue(captured.Win);
@@ -238,8 +246,7 @@ namespace BadIceCream.Tests
             Assert.AreEqual(CountFruits(level4.Config.levels[3]), level4.TotalFruits, "水果数应对应第 4 关");
 
             level4.Events.Subscribe<LevelFinishedEvent>(e => { finished = true; captured = e; });
-            foreach (Vector2Int cell in level4.Grid.FruitCells)
-                level4.OnPlayerEnteredCell(cell, level4.Player);
+            ClearAllFruits(level4);
 
             Assert.IsTrue(finished);
             Assert.IsTrue(captured.Win);

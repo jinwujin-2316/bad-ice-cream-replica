@@ -145,5 +145,30 @@ namespace BadIceCream.Tests
                 Assert.Greater(r.Moves, 0, $"{level.levelId} 的最少步数应 > 0");
             }
         }
+
+        [Test]
+        public void Solve_LevelConfig_IncludesFruitSpawns_AsFruits()
+        {
+            var level = ScriptableObject.CreateInstance<SO_LevelConfig>();
+            level.grid = new[]
+            {
+                "#######",
+                "#P...F#",
+                "#.....#",
+                "#.....#",
+                "#######",
+            };
+
+            int gridOnly = LevelSolver.Solve(level.grid).Moves;
+            Assert.AreEqual(4, gridOnly, "只算地图 'F' 时：从 (1,1) 直走到 (5,1) 共 4 步");
+
+            level.fruitSpawns = new[] { new FruitSpawn { x = 1, y = 3 } }; // 额外水果摆在左下角 (1,3)
+            SolveResult withSpawn = LevelSolver.Solve(level);
+
+            Assert.IsTrue(withSpawn.Solved);
+            Assert.AreEqual(8, withSpawn.Moves, "把 fruitSpawns 的水果计入后，两个水果的最短路线为 8 步");
+
+            UnityEngine.Object.DestroyImmediate(level);
+        }
     }
 }

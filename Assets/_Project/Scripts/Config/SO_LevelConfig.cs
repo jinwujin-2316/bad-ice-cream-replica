@@ -17,8 +17,22 @@ namespace BadIceCream
         [Min(0)] public int y = 0;
     }
 
+    /// <summary>一条「额外水果摆放」（功能扩展 v6）：把指定水果类型放在指定格子上（坐标 0 起，col=x / row=y）。</summary>
+    [Serializable]
+    public sealed class FruitSpawn
+    {
+        [Tooltip("水果类型资产（FR_ 前缀）")]
+        public SO_FruitConfig fruit = null;
+
+        [Tooltip("列（0 起，与 grid 第 1 个字符对齐）")]
+        [Min(0)] public int x = 0;
+
+        [Tooltip("行（0 起，与 grid 第 1 行对齐）")]
+        [Min(0)] public int y = 0;
+    }
+
     /// <summary>
-    /// 单个关卡的配置（L3.1 数据外置）：字符地图 + 关卡元信息 + 额外敌人摆放（v4）。
+    /// 单个关卡的配置（L3.1 数据外置）：字符地图 + 关卡元信息 + 额外敌人摆放（v4）+ 额外水果摆放（v6）。
     /// 资产位置：Assets/_Project/Config/LV_01.asset 等；启动时由 LevelValidator 校验。
     /// </summary>
     [CreateAssetMenu(fileName = "LV_01", menuName = "Bad Ice-Cream/Level Config")]
@@ -39,5 +53,8 @@ namespace BadIceCream
 
         [Tooltip("额外敌人摆放（多敌人类型）：字符 'E' 仍表示默认敌人（SO_GameConfig.defaultEnemy）；这里放的敌人必须落在空地 '.' 上且不能重复")]
         public EnemySpawn[] enemySpawns = new EnemySpawn[0];
+
+        [Tooltip("额外水果摆放（多水果类型）：字符 'F' 仍表示默认水果（SO_GameConfig.defaultFruit）；这里放的水果必须落在空地 '.' 上且不能与其它摆放重叠")]
+        public FruitSpawn[] fruitSpawns = new FruitSpawn[0];
     }
 }

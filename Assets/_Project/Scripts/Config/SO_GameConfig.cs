@@ -7,6 +7,7 @@ namespace BadIceCream
     /// 资产位置：Assets/_Project/Config/SO_GameConfig.asset；由 Boot 场景中 "Game" 对象的 LevelController.config 引用。
     /// 启动时由 LevelValidator 校验范围；改完直接 Play 即生效。
     /// 功能扩展 v4：敌人类型也外置到 SO_EnemyConfig，本资产只保留「类型表 + 默认敌人」与全局兜底节奏。
+    /// 功能扩展 v6：水果类型外置到 SO_FruitConfig，本资产保留「水果类型表 + 默认水果」。
     /// </summary>
     [CreateAssetMenu(fileName = "SO_GameConfig", menuName = "Bad Ice-Cream/Game Config")]
     public sealed class SO_GameConfig : ScriptableObject
@@ -28,6 +29,13 @@ namespace BadIceCream
 
         [Tooltip("地图字符 'E' 使用的默认敌人类型（必须在上面的 enemies 表里）")]
         public SO_EnemyConfig defaultEnemy = null;
+
+        [Header("水果类型（功能扩展 v6）")]
+        [Tooltip("本游戏用到的水果类型表（FR_ 前缀），启动校验 fruitId 唯一")]
+        public SO_FruitConfig[] fruits = new SO_FruitConfig[0];
+
+        [Tooltip("地图字符 'F' 使用的默认水果类型（必须在上面的 fruits 表里）")]
+        public SO_FruitConfig defaultFruit = null;
 
         [Header("冰技能（空格：破冰 / 造冰墙）")]
         [Tooltip("两次破冰/造冰之间的最短间隔（秒），防止按住空格连续触发")]

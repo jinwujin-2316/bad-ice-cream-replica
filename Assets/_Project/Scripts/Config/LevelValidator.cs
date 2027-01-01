@@ -27,8 +27,66 @@ namespace BadIceCream
 
             ValidateNumbers(config, errors);
             ValidateEnemyTypes(config, errors);
+            ValidateFruitTypes(config, errors);
             ValidateLevels(config, errors);
             return errors;
+        }
+
+        /// <summary>功能扩展 v6：水果类型表与默认水果、每个水果类型的移动节奏/缩放。</summary>
+        private static void ValidateFruitTypes(SO_GameConfig c, List<string> errors)
+        {
+            if (c.defaultFruit == null)
+                errors.Add("SO_GameConfig.defaultFruit 未配置：地图字符 'F' 需要它作为默认水果");
+
+            if (c.fruits == null || c.fruits.Length == 0)
+            {
+                errors.Add("SO_GameConfig.fruits 为空：至少要配置 1 个水果类型");
+                return;
+            }
+
+            var seenIds = new HashSet<string>();
+            bool defaultInList = false;
+            for (int i = 0; i < c.fruits.Length; i++)
+            {
+                SO_FruitConfig fruit = c.fruits[i];
+                if (fruit == null)
+                {
+                    errors.Add($"fruits[{i}] 是空引用（未指定水果类型资产）");
+                    continue;
+                }
+
+                string id = string.IsNullOrWhiteSpace(fruit.fruitId) ? $"fruits[{i}]" : fruit.fruitId.Trim();
+                if (string.IsNullOrWhiteSpace(fruit.fruitId))
+                    errors.Add($"[fruits[{i}]] fruitId 为空");
+                else if (!seenIds.Add(id))
+                    errors.Add($"[{id}] fruitId 重复");
+
+                if (ReferenceEquals(fruit, c.defaultFruit)) defaultInList = true;
+
+                if (fruit.moveInterval < 0f)
+                    errors.Add($"[{id}] moveInterval 不能为负（当前 {fruit.moveInterval}）");
+                if (fruit.moveDuration < 0f)
+                    errors.Add($"[{id}] moveDuration 不能为负（当前 {fruit.moveDuration}）");
+                if (fruit.scale <= 0f)
+                    errors.Add($"[{id}] scale 必须大于 0（当前 {fruit.scale}）");
+
+                if (fruit.behavior == FruitBehavior.Roam)
+                {
+                    if (fruit.moveInterval <= 0f)
+                    {
+                        errors.Add($"[{id}] 移动水果（Roam）的 moveInterval 必须大于 0（当前 {fruit.moveInterval}）");
+                    }
+                    else
+                    {
+                        float effectiveMove = fruit.moveDuration > 0f ? fruit.moveDuration : 0.2f;
+                        if (effectiveMove > fruit.moveInterval)
+                            errors.Add($"[{id}] moveDuration（{effectiveMove}）不能大于 moveInterval（{fruit.moveInterval}）");
+                    }
+                }
+            }
+
+            if (c.defaultFruit != null && !defaultInList)
+                errors.Add("SO_GameConfig.defaultFruit 必须是 fruits 列表里的某一个水果类型");
         }
 
         /// <summary>功能扩展 v4：敌人类型表与默认敌人、每个敌人类型的节奏/行为参数。</summary>
@@ -213,6 +271,61 @@ namespace BadIceCream
                 errors.Add($"[{id}] 至少要有 1 个敌人 E（当前 0 个）");
 
             ValidateEnemySpawns(level, id, grid, width, height, errors);
+            ValidateFruitSpawns(level, id, grid, width, height, errors);
+            ValidateSpawnOverlap(level, id, errors);
+        }
+
+        /// <summary>功能扩展 v6：关卡额外水果摆放（fruitSpawns）——类型非空、坐标在界内且是空地、不重复。</summary>
+        private static void ValidateFruitSpawns(SO_LevelConfig level, string id, string[] grid, int width, int height, List<string> errors)
+        {
+            if (level.fruitSpawns == null) return;
+
+            var seen = new HashSet<(int x, int y)>();
+            for (int i = 0; i < level.fruitSpawns.Length; i++)
+            {
+                FruitSpawn spawn = level.fruitSpawns[i];
+                if (spawn == null)
+                {
+                    errors.Add($"[{id}] fruitSpawns[{i}] 是空引用");
+                    continue;
+                }
+
+                if (spawn.fruit == null)
+                    errors.Add($"[{id}] fruitSpawns[{i}] 未指定水果类型（fruit = null）");
+
+                if (spawn.x < 0 || spawn.x >= width || spawn.y < 0 || spawn.y >= height)
+                {
+                    errors.Add($"[{id}] fruitSpawns[{i}] 坐标（x={spawn.x}, y={spawn.y}）超出地图范围（宽 {width}，高 {height}）");
+                    continue;
+                }
+
+                if (spawn.y < grid.Length && !string.IsNullOrEmpty(grid[spawn.y]) && spawn.x < grid[spawn.y].Length)
+                {
+                    char ch = grid[spawn.y][spawn.x];
+                    if (ch != '.')
+                        errors.Add($"[{id}] fruitSpawns[{i}] 第 {spawn.y + 1} 行第 {spawn.x + 1} 列（x={spawn.x}, y={spawn.y}）必须是空地 '.'（当前 '{ch}'）");
+                }
+
+                if (!seen.Add((spawn.x, spawn.y)))
+                    errors.Add($"[{id}] fruitSpawns[{i}] 坐标（x={spawn.x}, y={spawn.y}）与其它 fruitSpawns 重复");
+            }
+        }
+
+        /// <summary>水果摆放与敌人摆放不能落在同一格。</summary>
+        private static void ValidateSpawnOverlap(SO_LevelConfig level, string id, List<string> errors)
+        {
+            if (level.enemySpawns == null || level.fruitSpawns == null) return;
+
+            var enemyCells = new HashSet<(int x, int y)>();
+            foreach (EnemySpawn e in level.enemySpawns)
+                if (e != null) enemyCells.Add((e.x, e.y));
+
+            for (int i = 0; i < level.fruitSpawns.Length; i++)
+            {
+                FruitSpawn f = level.fruitSpawns[i];
+                if (f != null && enemyCells.Contains((f.x, f.y)))
+                    errors.Add($"[{id}] fruitSpawns[{i}] 坐标（x={f.x}, y={f.y}）与 enemySpawns 重叠");
+            }
         }
 
         /// <summary>功能扩展 v4：关卡额外敌人摆放（enemySpawns）——类型非空、坐标在界内且是空地、不重复。</summary>

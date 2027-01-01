@@ -10,6 +10,7 @@ namespace BadIceCream.Tests
         private SO_GameConfig _config;
         private SO_LevelConfig _level;
         private SO_EnemyConfig _enemy;
+        private SO_FruitConfig _fruit;
 
         private static readonly string[] GoodGrid =
         {
@@ -40,6 +41,15 @@ namespace BadIceCream.Tests
             _config.enemies = new[] { _enemy };
             _config.defaultEnemy = _enemy;
 
+            _fruit = ScriptableObject.CreateInstance<SO_FruitConfig>();
+            _fruit.fruitId = "FR_Test";
+            _fruit.behavior = FruitBehavior.Static;
+            _fruit.moveInterval = 0f;
+            _fruit.moveDuration = 0f;
+            _fruit.scale = 1f;
+            _config.fruits = new[] { _fruit };
+            _config.defaultFruit = _fruit;
+
             _level = ScriptableObject.CreateInstance<SO_LevelConfig>();
             _level.levelId = "T1";
             _level.grid = (string[])GoodGrid.Clone();
@@ -51,6 +61,7 @@ namespace BadIceCream.Tests
         {
             UnityEngine.Object.DestroyImmediate(_level);
             UnityEngine.Object.DestroyImmediate(_enemy);
+            UnityEngine.Object.DestroyImmediate(_fruit);
             UnityEngine.Object.DestroyImmediate(_config);
         }
 
@@ -281,6 +292,122 @@ namespace BadIceCream.Tests
             AssertHasError(errors, "chargeCells 必须 ≥ 1");
             AssertHasError(errors, "chargeStepDuration 不能为负");
             AssertHasError(errors, "chargeCooldown 不能为负");
+        }
+
+        [Test]
+        public void MissingDefaultFruit_Reports()
+        {
+            _config.defaultFruit = null;
+            AssertHasError(LevelValidator.Validate(_config), "defaultFruit 未配置");
+        }
+
+        [Test]
+        public void DefaultFruitMustBeInFruitList_Reports()
+        {
+            var other = ScriptableObject.CreateInstance<SO_FruitConfig>();
+            other.fruitId = "FR_Other";
+            _config.defaultFruit = other;
+            AssertHasError(LevelValidator.Validate(_config), "defaultFruit 必须是 fruits 列表里的某一个水果类型");
+            UnityEngine.Object.DestroyImmediate(other);
+        }
+
+        [Test]
+        public void EmptyFruitList_Reports()
+        {
+            _config.fruits = new SO_FruitConfig[0];
+            AssertHasError(LevelValidator.Validate(_config), "fruits 为空");
+        }
+
+        [Test]
+        public void DuplicateFruitId_Reports()
+        {
+            var second = ScriptableObject.CreateInstance<SO_FruitConfig>();
+            second.fruitId = "FR_Test";
+            _config.fruits = new[] { _fruit, second };
+            AssertHasError(LevelValidator.Validate(_config), "fruitId 重复");
+            UnityEngine.Object.DestroyImmediate(second);
+        }
+
+        [Test]
+        public void RoamFruit_WithoutInterval_Reports()
+        {
+            _fruit.behavior = FruitBehavior.Roam;
+            _fruit.moveInterval = 0f;
+            AssertHasError(LevelValidator.Validate(_config), "moveInterval 必须大于 0");
+        }
+
+        [Test]
+        public void RoamFruit_MoveDurationGreaterThanInterval_Reports()
+        {
+            _fruit.behavior = FruitBehavior.Roam;
+            _fruit.moveInterval = 0.5f;
+            _fruit.moveDuration = 0.6f;
+            AssertHasError(LevelValidator.Validate(_config), "moveDuration（0.6）不能大于 moveInterval（0.5）");
+        }
+
+        [Test]
+        public void FruitConfig_NegativeOrZeroValues_Report()
+        {
+            _fruit.moveInterval = -1f;
+            _fruit.moveDuration = -0.5f;
+            _fruit.scale = 0f;
+            var errors = LevelValidator.Validate(_config);
+            AssertHasError(errors, "moveInterval 不能为负");
+            AssertHasError(errors, "moveDuration 不能为负");
+            AssertHasError(errors, "scale 必须大于 0");
+        }
+
+        [Test]
+        public void FruitSpawn_OnEmptyCell_Passes()
+        {
+            _fruit.behavior = FruitBehavior.Roam; // 移动水果摆在空地上
+            _fruit.moveInterval = 1f;
+            _fruit.moveDuration = 0.2f;
+            _level.fruitSpawns = new[] { new FruitSpawn { fruit = _fruit, x = 3, y = 1 } };
+            Assert.IsEmpty(LevelValidator.Validate(_config));
+        }
+
+        [Test]
+        public void FruitSpawn_OnNonEmptyCell_Reports()
+        {
+            _level.fruitSpawns = new[] { new FruitSpawn { fruit = _fruit, x = 1, y = 1 } }; // 'P' 格
+            AssertHasError(LevelValidator.Validate(_config), "fruitSpawns[0]");
+            AssertHasError(LevelValidator.Validate(_config), "必须是空地 '.'");
+        }
+
+        [Test]
+        public void FruitSpawn_OutOfBounds_Reports()
+        {
+            _level.fruitSpawns = new[] { new FruitSpawn { fruit = _fruit, x = -1, y = 0 } };
+            AssertHasError(LevelValidator.Validate(_config), "fruitSpawns[0] 坐标（x=-1, y=0）超出地图范围");
+        }
+
+        [Test]
+        public void FruitSpawn_NullEntryOrNullFruit_Reports()
+        {
+            _level.fruitSpawns = new FruitSpawn[] { null, new FruitSpawn { fruit = null, x = 3, y = 1 } };
+            var errors = LevelValidator.Validate(_config);
+            AssertHasError(errors, "fruitSpawns[0] 是空引用");
+            AssertHasError(errors, "fruitSpawns[1] 未指定水果类型");
+        }
+
+        [Test]
+        public void FruitSpawn_DuplicateCell_Reports()
+        {
+            _level.fruitSpawns = new[]
+            {
+                new FruitSpawn { fruit = _fruit, x = 3, y = 1 },
+                new FruitSpawn { fruit = _fruit, x = 3, y = 1 },
+            };
+            AssertHasError(LevelValidator.Validate(_config), "与其它 fruitSpawns 重复");
+        }
+
+        [Test]
+        public void FruitSpawn_OverlapsEnemySpawn_Reports()
+        {
+            _level.enemySpawns = new[] { new EnemySpawn { enemy = _enemy, x = 3, y = 1 } };
+            _level.fruitSpawns = new[] { new FruitSpawn { fruit = _fruit, x = 3, y = 1 } };
+            AssertHasError(LevelValidator.Validate(_config), "fruitSpawns[0] 坐标（x=3, y=1）与 enemySpawns 重叠");
         }
     }
 }
