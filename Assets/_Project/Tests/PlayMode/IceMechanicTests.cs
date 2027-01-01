@@ -56,11 +56,10 @@ namespace BadIceCream.Tests
             Assert.AreEqual(GameState.Playing, lc.CurrentState, "应进入游玩");
         }
 
+        /// <summary>玩家 / 敌人占位（v8 起水果不再挡冰墙，而是被冰墙冻住，单独由 IceRules 的 isOccupiedByFruit 处理）。</summary>
         private static bool IsOccupied(LevelController lc, Vector2Int cell)
         {
             if (lc.Player != null && lc.Player.Cell == cell) return true;
-            foreach (Vector2Int fruitCell in lc.Grid.FruitCells)
-                if (fruitCell == cell) return true;
             foreach (EnemyAI enemy in lc.Enemies)
                 if (enemy != null && enemy.Cell == cell) return true;
             return false;

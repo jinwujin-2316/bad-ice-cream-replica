@@ -111,6 +111,7 @@ namespace BadIceCream
         private Material _floorDarkMat;
         private Material _wallMat;
         private Material _iceMat;
+        private Material _frozenIceMat;   // v8：冰封水果用的半透明冰壳
         private Material _playerMat;
         private Material _player2Mat;
         private Material _fruitMat;
@@ -724,7 +725,7 @@ namespace BadIceCream
         {
             if (!IsPlaying) return IceActionResult.Empty;
 
-            IceActionResult result = IceRules.Resolve(Grid, fromCell, facing, IsCellOccupiedByActor);
+            IceActionResult result = IceRules.Resolve(Grid, fromCell, facing, IsCellOccupiedByActor, IsCellOccupiedByFruit);
             switch (result.Type)
             {
                 case IceActionType.Break:
@@ -742,26 +743,37 @@ namespace BadIceCream
 
                 case IceActionType.Build:
                     // 从玩家身边向远处逐格生成（第 i 格延迟 i × 0.1s 弹出），逻辑冰层立即生效
+                    int frozen = 0;
                     int buildIndex = 0;
                     foreach (Vector2Int cell in result.Cells)
-                        SpawnIceBlock(cell, buildIndex++ * IceStaggerSeconds);
-                    Debug.Log($"[Ice] 生成冰墙 {result.Cells.Count} 格（从 ({result.Cells[0].x}, {result.Cells[0].y}) 起）");
+                    {
+                        bool freezesFruit = IsCellOccupiedByFruit(cell);
+                        SpawnIceBlock(cell, buildIndex++ * IceStaggerSeconds, freezesFruit);
+                        if (freezesFruit) frozen++;
+                    }
+                    Debug.Log($"[Ice] 生成冰墙 {result.Cells.Count} 格（冰冻水果 {frozen} 个，从 ({result.Cells[0].x}, {result.Cells[0].y}) 起）");
                     break;
             }
             return result;
         }
 
-        /// <summary>某格是否被水果 / 敌人 / 任意玩家占据（造冰射线遇到它们要停，不能把角色冻进冰里）。</summary>
+        /// <summary>某格是否被玩家 / 敌人占据（造冰射线遇到它们要停在前面，不能把角色盖进冰里）。</summary>
         private bool IsCellOccupiedByActor(Vector2Int cell)
         {
             if (IsCellOccupiedByPlayer(cell)) return true;
-            for (int i = 0; i < _fruits.Count; i++)
-                if (_fruits[i] != null && _fruits[i].Cell == cell) return true;
             if (Enemies != null)
             {
                 foreach (EnemyAI enemy in Enemies)
                     if (enemy != null && enemy.Cell == cell) return true;
             }
+            return false;
+        }
+
+        /// <summary>功能扩展 v8：某格是否有水果（冰墙射线碰到它 → 覆盖该格并冻住水果，然后停止延伸）。</summary>
+        private bool IsCellOccupiedByFruit(Vector2Int cell)
+        {
+            for (int i = 0; i < _fruits.Count; i++)
+                if (_fruits[i] != null && _fruits[i].Cell == cell) return true;
             return false;
         }
 
@@ -780,18 +792,44 @@ namespace BadIceCream
             return false;
         }
 
-        private IceBlock SpawnIceBlock(Vector2Int cell, float appearDelay = 0f)
+        private IceBlock SpawnIceBlock(Vector2Int cell, float appearDelay = 0f, bool frozenFruit = false)
         {
             var go = CreatePrimitive(PrimitiveType.Cube, $"IceBlock_{cell.x}_{cell.y}", _entitiesRoot,
-                Grid.CellToWorld(cell, IceY), new Vector3(0.94f, 0.7f, 0.94f), _iceMat);
+                Grid.CellToWorld(cell, IceY), new Vector3(0.94f, 0.7f, 0.94f), frozenFruit ? _frozenIceMat : _iceMat);
             var block = go.AddComponent<IceBlock>();
-            block.Init(cell, appearDelay);
+            block.Init(cell, appearDelay, frozenFruit);
             Grid.SetIce(cell, true);
             _iceBlocks[cell] = block;
+            if (frozenFruit) FreezeFruitAt(cell);
             return block;
         }
 
-        /// <summary>逻辑上立即解除该格冰层并从实体表移除；实体对象按 delay 播放完收缩动画后自行销毁。</summary>
+        private void FreezeFruitAt(Vector2Int cell)
+        {
+            for (int i = 0; i < _fruits.Count; i++)
+            {
+                if (_fruits[i] != null && _fruits[i].Cell == cell)
+                {
+                    _fruits[i].Freeze();
+                    return;
+                }
+            }
+        }
+
+        private void UnfreezeFruitAt(Vector2Int cell)
+        {
+            for (int i = 0; i < _fruits.Count; i++)
+            {
+                if (_fruits[i] != null && _fruits[i].IsFrozen && _fruits[i].Cell == cell)
+                {
+                    _fruits[i].Unfreeze();
+                    Debug.Log($"[Ice] ({cell.x}, {cell.y}) 冰封解除，水果可再次收集");
+                    return;
+                }
+            }
+        }
+
+        /// <summary>逻辑上立即解除该格冰层并从实体表移除；实体对象按 delay 播放完收缩动画后自行销毁（若冻着水果则解冻）。</summary>
         private bool DestroyIceBlock(Vector2Int cell, float disappearDelay = 0f)
         {
             if (!Grid.IsIce(cell)) return false;
@@ -801,6 +839,7 @@ namespace BadIceCream
                 if (block != null) block.BeginDisappear(disappearDelay);
             }
             Grid.SetIce(cell, false);
+            UnfreezeFruitAt(cell);
             return true;
         }
 
@@ -839,7 +878,7 @@ namespace BadIceCream
         {
             for (int i = _fruits.Count - 1; i >= 0; i--)
             {
-                if (_fruits[i].Cell != cell) continue;
+                if (_fruits[i].Cell != cell || _fruits[i].IsFrozen) continue; // 冰封水果必须先破冰才能吃
 
                 Destroy(_fruits[i].gameObject);
                 _fruits.RemoveAt(i);
@@ -905,6 +944,7 @@ namespace BadIceCream
             _floorDarkMat = CreateMaterial(new Color(0.72f, 0.87f, 0.94f));
             _wallMat = CreateMaterial(new Color(0.45f, 0.70f, 0.90f));
             _iceMat = CreateMaterial(new Color(0.55f, 0.90f, 1.00f));
+            _frozenIceMat = CreateTranslucentIceMaterial();
             _playerMat = CreateMaterial(new Color(1.00f, 0.82f, 0.25f));
             _player2Mat = CreateMaterial(new Color(0.30f, 0.86f, 0.95f));
             _fruitMat = CreateMaterial(new Color(1.00f, 0.32f, 0.42f));
@@ -920,6 +960,21 @@ namespace BadIceCream
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
             mat.color = color;
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.25f);
+            return mat;
+        }
+
+        /// <summary>v8：半透明冰壳，让被冻住的水果在冰块里仍看得见（URP Lit 的 Transparent / Alpha 模式）。</summary>
+        private static Material CreateTranslucentIceMaterial()
+        {
+            var mat = CreateMaterial(new Color(0.68f, 0.94f, 1.00f, 0.55f));
+            mat.SetFloat("_Surface", 1f); // 0 = Opaque, 1 = Transparent
+            mat.SetFloat("_Blend", 2f);   // 2 = Alpha
+            mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            mat.SetFloat("_ZWrite", 0f);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.SetOverrideTag("RenderType", "Transparent");
+            mat.renderQueue = (int)RenderQueue.Transparent;
             return mat;
         }
 

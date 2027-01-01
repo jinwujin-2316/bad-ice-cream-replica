@@ -39,14 +39,19 @@ namespace BadIceCream
     ///   2. 否则从正前方那一格起，沿面向方向一路生成冰墙，直到：
     ///        · 地图边界 / 墙 '#' 为止；
     ///        · 已有冰块为止（不覆盖已有冰）；
-    ///        · 被水果 / 敌人等角色占据的格子为止（不把水果敌人冻进冰里，停在它前面）。
-    ///   3. 正前方是墙 / 边界 / 被占 / 没有可生成格 → None（什么也不发生）。
+    ///        · 玩家 / 敌人占据的格子为止（不往玩家敌人身上盖冰，停在它前面）；
+    ///        · **水果占据的格子为止，但把该格也纳入冰墙（功能扩展 v8：冰封水果）**——
+    ///          冰墙碰到水果时把水果冻在冰块里，射线到此结束，破冰后水果才恢复自由。
+    ///   3. 正前方是墙 / 边界 / 玩家或敌人 / 没有可生成格 → None（什么也不发生）。
     /// 不修改网格，只给出「该破坏哪些格 / 该生成哪些格」，由 LevelController 执行。
     /// </summary>
     public static class IceRules
     {
+        /// <param name="isOccupiedByActor">玩家 / 敌人占位（会挡住冰墙，停在它前面）。</param>
+        /// <param name="isOccupiedByFruit">水果占位（冰墙覆盖该格并冻结水果，然后停止延伸）。</param>
         public static IceActionResult Resolve(LevelGrid grid, Vector2Int playerCell, Vector2Int facing,
-            Func<Vector2Int, bool> isOccupiedByActor = null)
+            Func<Vector2Int, bool> isOccupiedByActor = null,
+            Func<Vector2Int, bool> isOccupiedByFruit = null)
         {
             if (grid == null || facing == Vector2Int.zero) return IceActionResult.Empty;
 
@@ -69,7 +74,7 @@ namespace BadIceCream
             // 正对墙：无事发生
             if (grid.IsWall(front)) return IceActionResult.Empty;
 
-            // 正前方被水果/敌人占着：不往角色身上盖冰
+            // 正前方被玩家 / 敌人占着：不往角色身上盖冰
             if (isOccupiedByActor != null && isOccupiedByActor(front)) return IceActionResult.Empty;
 
             var cells = new List<Vector2Int>();
@@ -78,6 +83,8 @@ namespace BadIceCream
                    && (isOccupiedByActor == null || !isOccupiedByActor(cell)))
             {
                 cells.Add(cell);
+                // v8：碰到水果 → 冰墙覆盖水果格把它冻住，射线到此为止（不再往后延伸）
+                if (isOccupiedByFruit != null && isOccupiedByFruit(cell)) break;
                 cell += facing;
             }
 

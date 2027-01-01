@@ -48,11 +48,54 @@ namespace BadIceCream
         public void Build_StopsBeforeActorOccupiedCell()
         {
             var grid = new LevelGrid(OpenMap);
-            var fruitCell = new Vector2Int(3, 3);
-            Func<Vector2Int, bool> occupied = c => c == fruitCell;
+            var enemyCell = new Vector2Int(3, 3);
+            Func<Vector2Int, bool> occupied = c => c == enemyCell;
 
-            // 玩家 (1,3) 向右，水果在 (3,3)：只生成 (2,3)，不覆盖水果格
+            // 玩家 (1,3) 向右，敌人在 (3,3)：只生成 (2,3)，不覆盖敌人格
             IceActionResult r = IceRules.Resolve(grid, new Vector2Int(1, 3), new Vector2Int(1, 0), occupied);
+
+            Assert.AreEqual(IceActionType.Build, r.Type);
+            CollectionAssert.AreEqual(new[] { new Vector2Int(2, 3) }, r.Cells);
+        }
+
+        [Test]
+        public void Build_IncludesFruitCell_ThenStops_FreezingFruit()
+        {
+            var grid = new LevelGrid(OpenMap);
+            var fruitCell = new Vector2Int(3, 3);
+            Func<Vector2Int, bool> fruit = c => c == fruitCell;
+
+            // v8：玩家 (1,3) 向右，水果在 (3,3)：冰墙覆盖水果格并停在那里 → (2,3)(3,3)
+            IceActionResult r = IceRules.Resolve(grid, new Vector2Int(1, 3), new Vector2Int(1, 0), null, fruit);
+
+            Assert.AreEqual(IceActionType.Build, r.Type);
+            CollectionAssert.AreEqual(new[] { new Vector2Int(2, 3), new Vector2Int(3, 3) }, r.Cells);
+        }
+
+        [Test]
+        public void Build_FrontFruit_FreezesSingleCell()
+        {
+            var grid = new LevelGrid(OpenMap);
+            var fruitCell = new Vector2Int(2, 1);
+            Func<Vector2Int, bool> fruit = c => c == fruitCell;
+
+            // 紧贴正前方就是水果 → 只在该格生成 1 块冰（把水果冻住），不继续往后延伸
+            IceActionResult r = IceRules.Resolve(grid, new Vector2Int(1, 1), new Vector2Int(1, 0), null, fruit);
+
+            Assert.AreEqual(IceActionType.Build, r.Type);
+            CollectionAssert.AreEqual(new[] { new Vector2Int(2, 1) }, r.Cells);
+        }
+
+        [Test]
+        public void Build_ActorBlocksBeforeFruit_FruitNotFrozen()
+        {
+            var grid = new LevelGrid(OpenMap);
+            var enemyCell = new Vector2Int(3, 3);
+            var fruitCell = new Vector2Int(5, 3);
+
+            // 玩家 (1,3) 向右：敌人挡在水果前面 → 只生成 (2,3)，射线停在敌人前，水果不被冻住
+            IceActionResult r = IceRules.Resolve(grid, new Vector2Int(1, 3), new Vector2Int(1, 0),
+                c => c == enemyCell, c => c == fruitCell);
 
             Assert.AreEqual(IceActionType.Build, r.Type);
             CollectionAssert.AreEqual(new[] { new Vector2Int(2, 3) }, r.Cells);

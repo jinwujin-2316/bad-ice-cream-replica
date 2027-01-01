@@ -23,6 +23,9 @@ namespace BadIceCream
         /// <summary>破坏动画开始前的延迟（秒）；未开始破坏时为 -1。</summary>
         public float DisappearDelay { get; private set; } = -1f;
 
+        /// <summary>功能扩展 v8：该冰块是否封住了水果（用半透明冰材质，水果可见但不可吃）。</summary>
+        public bool IsFrozenFruit { get; private set; }
+
         public bool IsDisappearing => _disappearing;
 
         private Vector3 _baseScale;
@@ -32,9 +35,10 @@ namespace BadIceCream
         private float _disappearWait;
         private float _disappearProgress;
 
-        public void Init(Vector2Int cell, float appearDelay = 0f)
+        public void Init(Vector2Int cell, float appearDelay = 0f, bool frozenFruit = false)
         {
             Cell = cell;
+            IsFrozenFruit = frozenFruit;
             AppearDelay = Mathf.Max(0f, appearDelay);
             _appearWait = AppearDelay;
             _appearProgress = 0f;

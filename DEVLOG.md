@@ -1181,3 +1181,45 @@
 1. 网络传输层 + `NetworkInputSource`（`Poll` 从队列取该槽位的命令）→ 复用现在 `RunTick` 的输入循环
 2. 权威模拟（房主或服务器跑 `RunTick`）+ 快照广播 + 客户端预测/和解/插值
 3. 随机数种子化（`Fruit` 的 `Random.Range` → 可播种 PRNG）与快照/掉线重连
+
+---
+
+## 2027-01-01 · [功能扩展 v8 待运行验证] 冰封水果：冰墙碰到水果时把水果冻住
+
+**需求**：冰墙生成时，如果碰到水果，会把水果冻结住（原版 Bad Ice-Cream 的经典交互）。
+
+**提交**：`feat: 功能扩展 v8——冰墙碰到水果冻住、破冰解冻`
+
+### 一、原理（为什么这么改，旧规则错在哪）
+- 旧 `IceRules.Resolve` 只有一个 `isOccupiedByActor` 谓词，把水果/敌人/玩家一视同仁当成「挡冰墙的占位」，射线停在它前面；因此永远不会出现「冰封水果」。
+- v8 把「占位」拆成两类语义：**玩家 / 敌人**仍是硬阻挡（射线停在它前面，不能把活角色盖进冰里）；**水果**是「可冻目标」——射线**覆盖水果所在格并立即停在那里**（不会穿过水果继续造冰），同时把该水果置为冰封态。
+- 冰封状态的三个不变量（与「逻辑即时 / 表现逐格」的既有划分一致）：
+  1. 冰封期间不能移动（`AdvanceTick` 直接返回，`Freeze` 时把补间对齐到逻辑格 `Cell`）、也不能被收集（`CollectFruitAt` 跳过 `IsFrozen`）；
+  2. 冰封期间表现层停住旋转与上下浮动（肉眼可见「冻住了」），水果装在**半透明冰壳**里仍能看见；
+  3. 破掉该格冰墙时（`DestroyIceBlock` 逻辑生效的同一时刻）解冻，水果恢复可收集 / 可游走，计时归零避免解冻瞬间立刻走一格。
+- 为什么不新增 `I` 地图字符或配置开关：冰封是「冰墙 × 水果」的运行时交互，不是关卡静态摆件；沿用现有实体与冰层，改动面最小、旧地图/求解器/存档全不受影响。
+
+### 二、代码对应（改了哪些文件、各管什么）
+| 文件 | 对应原理 |
+| --- | --- |
+| `Core/IceRules.cs` | `Resolve` 新增可选 `isOccupiedByFruit`；造冰循环在加入水果格后 `break`；玩家/敌人仍由 `isOccupiedByActor` 在入格前拦停 |
+| `Gameplay/Fruit.cs` | 新增 `IsFrozen` / `Freeze()` / `Unfreeze()`；`AdvanceTick` 与 `Update` 开头冰封即返回；`Freeze` 清 `_moving/_elapsed/_timer` 并对齐 `Cell` 世界坐标 |
+| `Gameplay/IceBlock.cs` | `Init` 增 `frozenFruit` 参数，暴露 `IsFrozenFruit`（供测试/调试核对半透明冰壳） |
+| `Gameplay/LevelController.cs` | `IsCellOccupiedByActor` 收窄为玩家+敌人，新增 `IsCellOccupiedByFruit`；`UseIceAction` 把两个谓词传给 `IceRules`，Build 分支按格调用 `SpawnIceBlock(..., freezesFruit)` → `FreezeFruitAt`；`DestroyIceBlock` → `UnfreezeFruitAt`；`CollectFruitAt` 跳过冰封水果；`CreateTranslucentIceMaterial` 建 URP Lit Transparent/Alpha 半透明冰壳材质；日志 `[Ice] 生成冰墙 N 格（冰冻水果 M 个…）` / `[Ice] (x,y) 冰封解除…` |
+| `Tests/EditMode/IceRulesTests.cs` | +3 例：水果在射线中途、紧贴正前方、敌人挡在水果前面（不冻） |
+| `Tests/PlayMode/IceMechanicTests.cs` | `IsOccupied` 同步收窄为玩家+敌人（水果不再当硬阻挡，与真实规则一致） |
+| `Tests/PlayMode/FrozenFruitTests.cs`（新） | 2 例：静态水果冰封→吃不到→破冰解冻→可吃得分；移动水果冰封→1.5s 不游走→破冰解冻→恢复游走 |
+
+### 三、验证
+- [x] Roslyn 编译校验 `%TEMP%/bic_check.sh`：exit 0（0 error / 0 warning）
+- [x] Unity 批处理：`Unity.exe -batchmode -runTests -testPlatform EditMode|PlayMode -projectPath <项目> -testResults Logs/<platform>-results.xml`（**注意：不要加 `-quit`**，否则会在测试执行前退出、留旧 XML）
+- [x] **EditMode 190/190、PlayMode 29/29（合计 219）全部通过**；旧有 214 个用例一行未改地回归（仅 `IceMechanicTests.IsOccupied` 同步占位语义）
+- [ ] **待用户手动验收（Unity 打开 Boot → Play）**：
+  1. 第 1 关：站在水果同一行/列，面向水果按空格 → 冰墙延伸到水果格停住，水果被**半透明冰块**包住、不再旋转浮动；Console `[Ice] 生成冰墙 N 格（冰冻水果 1 个…）`
+  2. 走到冰封水果前：它不能被吃，剩余水果数/得分不变；对着它按空格破冰 → Console `[Ice] (x,y) 冰封解除`，水果恢复旋转浮动，再走上去正常 +100 并被吃掉
+  3. 第 2 关（绿色移动水果）：把它冻住后等 1–2 秒，它应停在冰里不游走；破冰后恢复每秒随机走一格
+  4. 玩家 / 敌人仍照旧挡住冰墙（射线停在它们前面，不会被盖进冰里）；造冰逐格 0.1s、破整路冰、哨兵冲锋、双人会话等旧行为回归正常
+
+### 四、下一步 / 联机接口
+- 冰封状态是纯逻辑字段（`Fruit.IsFrozen` + `LevelGrid` 冰层），不引入新组件或新输入：将来联机时权威端在 `RunTick` 里执行 `UseIceAction` 即可同步冻结/解冻，`IceBlock.IsFrozenFruit` 与 `Fruit.IsFrozen` 都可随快照序列化；无需改 `IInputSource` / `PlayerInputCommand`
+- 若后续要做「冰封敌人」，可复用同一套「射线碰到目标 → 覆盖格 + 目标状态机冻结」的结构，只需把 `isOccupiedByFruit` 扩成目标分类回调
