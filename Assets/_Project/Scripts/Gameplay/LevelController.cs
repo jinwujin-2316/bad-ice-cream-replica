@@ -26,6 +26,8 @@ namespace BadIceCream
     ///      （deathCrushDuration 秒的展示窗口，不做额外加速）再进入失败结算。
     ///  10. 功能扩展 v11：水果按类型分波生成（顺序 = SO_GameConfig.fruits）；开局只生成第 1 波，
     ///      一种水果被吃干净后才生成下一种，全部波次清空才过关。
+    ///  11. 功能扩展 v12：三种新水果步法（跃进一格 / 马走日 / 遇冰墙跳到冰墙对面），
+    ///      选落点纯逻辑在 FruitRules，实体只负责按配置节奏与跳跃弧线表现。
     /// </summary>
     public sealed class LevelController : MonoBehaviour
     {
@@ -740,8 +742,8 @@ namespace BadIceCream
             return false;
         }
 
-        /// <summary>按水果配置生成一个水果：外观（颜色/大小）与行为（静态/移动、间隔）都来自 SO_FruitConfig。</summary>
-        private Fruit SpawnFruit(Vector2Int cell, SO_FruitConfig fruitConfig)
+        /// <summary>按水果配置生成一个水果：外观（颜色/大小）与行为（静态/移动、间隔）都来自 SO_FruitConfig。开放给测试/将来动态生成。</summary>
+        public Fruit SpawnFruit(Vector2Int cell, SO_FruitConfig fruitConfig)
         {
             float scale = fruitConfig != null && fruitConfig.scale > 0f ? fruitConfig.scale : 1f;
             string id = fruitConfig != null && !string.IsNullOrEmpty(fruitConfig.fruitId) ? fruitConfig.fruitId : "F";

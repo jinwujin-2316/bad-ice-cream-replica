@@ -36,6 +36,9 @@ MonoBehaviour:
   fruits:
   - {fileID: 11400000, guid: 6a1fe0aab1a2bc14a8f06923980feb22, type: 2}
   - {fileID: 11400000, guid: 082e74f9c5209640e5d1bc02f00062bf, type: 2}
+  - {fileID: 11400000, guid: e0810930ceb842708b2b7dada2a08f5a, type: 2}
+  - {fileID: 11400000, guid: 817a602b50384c88bf0debac78bcc01a, type: 2}
+  - {fileID: 11400000, guid: e50eac5009e943e4980df896c0e28790, type: 2}
   defaultFruit: {fileID: 11400000, guid: 6a1fe0aab1a2bc14a8f06923980feb22, type: 2}
   scorePerFruit: 100
   clearBonus: 200

@@ -1407,3 +1407,42 @@
 ### 四、下一步 / 联机接口
 - 波次由 `SO_GameConfig.fruits` 顺序与关卡静态配置决定，权威端在 `RunTick` 内按同一 `CollectFruitAt` → `TrySpawnNextFruitWave` 顺序执行即可；快照同步 `CurrentFruitWave`、`_unspawnedFruits` 与 `Fruits` 列表
 - 若想让第 2 波更「成批」，只需在关卡 `fruitSpawns` 中多摆几条 `FR_Moving`（或新增第三种 `SO_FruitConfig` 并加进 `SO_GameConfig.fruits` 表），系统会自动按表顺序多分一波，无需改代码；校验器会拦下未在表内的类型
+
+---
+
+## 2027-01-02 · [功能扩展 v12 待运行验证] 三种新水果步法：跃进一格 / 马走日 / 遇冰墙跳到冰墙对面
+
+**需求**：新增水果，分别为跃进一格、马走日和遇到冰墙跳跃到冰墙对面三种。口径确认：跃进一格＝跨过中间 1 格落 2 格外；三种新水果**只做配置与规则，暂不改现有关卡摆放**。另应同步请求把上一轮 v11 改动整理成一页变更说明，已写入 `docs/change-notes-v11.md`（个人学习项目暂无团队，可作为后续团队同步模板）。
+
+### 一、原理
+- **配置驱动扩展**：`SO_FruitConfig.behavior` 枚举从 `Static` / `Roam` 扩为 5 种，新增 `Leap`（跃进一格）、`Knight`（马走日）、`IceHop`（遇冰墙跳到冰墙对面）。三种新资产 `FR_Leap.asset` / `FR_Knight.asset` / `FR_IceHop.asset` 已注册进 `SO_GameConfig.fruits` 表（顺序即 v11 波次顺序），但 4 关 `fruitSpawns` 与 `defaultFruit` 均不动，因此现有关卡行为、求解报告与 par 零变化。
+- **纯逻辑选落点（`FruitRules`）**：保持 v6 `PickNextCell` 不变（行为不变优先），按行为分派新纯函数，roll 与方向顺序固定、可 EditMode 复现：
+  - `PickLeapCell`：按上/下/左/右 roll 起点尝试 `cell + 2*dir`；**中间格不检查**（墙、冰、角色都能越过），落点须 `IsWalkable` 且未被其它水果/敌人占据；全堵返回 null。
+  - `PickKnightCell`：8 个「2+1」L 形落点（上左→上右→右上→右下→下右→下左→左下→左上），与国际象棋马一致**不蹩马腿**，只看落点可走且未被占。
+  - `PickIceHopCell`：掷骰方向若紧贴冰墙（`grid.IsIce(adjacent)`）且冰墙对面 `cell + 2*dir` 可落脚，则跳过冰墙落到对面；否则回退 `PickNextCell` 的 Roam 规则（普通墙 `#` 不触发跃冰，冰墙对面被占也不硬跳）。
+- **实体与表现（`Fruit`）**：`IsRoaming` 语义扩大为「所有非 Static 自主移动」，保持既有测试对 Roam 的判定；`AdvanceTick` 仍按 `moveInterval` 计时、按 `moveDuration` 补间并沿用 `Freeze/Unfreeze`；新增 `_jumpHeight`（Roam = 0，三种新步法 = 0.55）与 `IsJumping`，`Update` 在补间位置叠 `Mathf.Sin(t * Mathf.PI) * _jumpHeight` 形成跳跃弧线，落点即终点、冰封时归零。
+- **校验（`LevelValidator`）**：非 Static 的全部行为（含未知枚举）都走移动节奏校验：`moveInterval > 0`、`moveDuration ≤ moveInterval`；未知枚举直接报错，避免配置写错后静默当静态。
+
+### 二、代码对应
+| 文件 | 对应原理 |
+| --- | --- |
+| `Config/SO_FruitConfig.cs` | `FruitBehavior` 增 `Leap` / `Knight` / `IceHop`（值 2/3/4）与 Tooltip |
+| `Config/FR_Leap.asset`、`FR_Knight.asset`、`FR_IceHop.asset`（新，含 `.meta`） | 三种水果配置：节奏 1.0s/0.2s，橙/紫/青占位球；GUID 唯一 |
+| `Config/SO_GameConfig.asset` | `fruits` 表追加 3 个引用（第 3–5 位），现有 `[FR_Static, FR_Moving]` 顺序不变 |
+| `Core/FruitRules.cs` | `KnightOffsets`、`KnightDirectionCount`、`PickLeapCell`、`PickKnightCell`、`PickIceHopCell`、`PickCellForBehavior`；`PickNextCell` 不变 |
+| `Gameplay/Fruit.cs` | `IsRoaming` / `IsJumping`、`_jumpHeight`、`TryMoveRandom` 改为按 `Behavior` 掷 4 或 8 面骰并分派；`Update` 叠加跳跃弧线；`Init`/`Freeze`/到达复位 `_jumpHeight` |
+| `Gameplay/LevelController.cs` | 类注释补 v12；`SpawnFruit` 由 private 改为 public（供测试与将来动态生成，行为不变） |
+| `Config/LevelValidator.cs` | 枚举合法性 switch + 非 Static 统一移动节奏校验 |
+| `Tests/EditMode/FruitSpecialRulesTests.cs`（新） | 11 例：三种新步法选落点、越障、跳过被占落点、全堵返回 null、行为分派 |
+| `Tests/PlayMode/FruitSpecialBehaviorTests.cs`（新） | 5 例：真实 `Fruit` + 固定 tick 的 Leap/Knight/IceHop 落点与跳跃弧线、冰封解冻、配置表注册与现有关卡单波回归 |
+| `Tests/EditMode/LevelValidatorTests.cs` | +9 例（3 行为 × 缺间隔 / 补间>间隔 / 合法放行） |
+
+### 三、验证
+- [x] Roslyn `%TEMP%/bic_check.sh`：exit 0（0 error / 0 warning）
+- [x] Unity 批处理（不加 `-quit`）：EditMode **225/225**、PlayMode **42/42**（合计 **267**）全绿，XML start-time 刷新为 2027-01-02 19:47 / 19:48
+- [x] 首轮即全绿；`LevelValidatorTests` 原有「Roam 缺间隔」断言因报错文案含行为名仍保持通过
+- [ ] **待用户手动验收（Boot → Play）**：在 `LV_02` 的 `fruitSpawns` 里临时把 `fruit` 改成 `FR_Leap` / `FR_Knight` / `FR_IceHop`（或改 `SO_GameConfig.defaultFruit`），吃光前波后观察橙果跨格跃进、紫果走日、青果遇冰墙跳到对面；朝青果旁造冰墙应看到它跃过冰墙
+
+### 四、下一步 / 联机接口
+- 三种步法的落点选择是纯函数（`FruitRules`），联机权威端只需同步 `SO_FruitConfig.behavior` 与每 tick 的 `roll` 种子即可复现；快照同步 `Fruit.Cell`、补间进度与 `IsFrozen`，`_jumpHeight` 仅表现层使用
+- 若之后要摆进关卡：新增 `fruitSpawns` 条目指向 `FR_Leap`/`FR_Knight`/`FR_IceHop`，v11 分波系统会自动按 `SO_GameConfig.fruits` 表顺序新增波次；注意求解器仍按出生格当静态计入，不建模跳跃步法

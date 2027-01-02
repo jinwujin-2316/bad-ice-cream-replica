@@ -360,6 +360,39 @@ namespace BadIceCream.Tests
             AssertHasError(LevelValidator.Validate(_config), "moveDuration（0.6）不能大于 moveInterval（0.5）");
         }
 
+        [TestCase(FruitBehavior.Leap)]
+        [TestCase(FruitBehavior.Knight)]
+        [TestCase(FruitBehavior.IceHop)]
+        public void SpecialMovingFruit_WithoutInterval_Reports(FruitBehavior behavior)
+        {
+            _fruit.behavior = behavior;
+            _fruit.moveInterval = 0f;
+            _fruit.moveDuration = 0.2f;
+            AssertHasError(LevelValidator.Validate(_config), "moveInterval 必须大于 0");
+        }
+
+        [TestCase(FruitBehavior.Leap)]
+        [TestCase(FruitBehavior.Knight)]
+        [TestCase(FruitBehavior.IceHop)]
+        public void SpecialMovingFruit_MoveDurationGreaterThanInterval_Reports(FruitBehavior behavior)
+        {
+            _fruit.behavior = behavior;
+            _fruit.moveInterval = 0.5f;
+            _fruit.moveDuration = 0.6f;
+            AssertHasError(LevelValidator.Validate(_config), "moveDuration（0.6）不能大于 moveInterval（0.5）");
+        }
+
+        [TestCase(FruitBehavior.Leap)]
+        [TestCase(FruitBehavior.Knight)]
+        [TestCase(FruitBehavior.IceHop)]
+        public void SpecialMovingFruit_ValidConfig_Passes(FruitBehavior behavior)
+        {
+            _fruit.behavior = behavior;
+            _fruit.moveInterval = 1f;
+            _fruit.moveDuration = 0.2f;
+            Assert.IsEmpty(LevelValidator.Validate(_config));
+        }
+
         [Test]
         public void FruitConfig_NegativeOrZeroValues_Report()
         {

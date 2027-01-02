@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 91fab34b97e466f86f3d4fed7170b009, type: 3}
+  m_Name: FR_Leap
+  m_EditorClassIdentifier: 
+  fruitId: FR_Leap
+  displayName: "\u8DC3\u8FDB\u6C34\u679C"
+  behavior: 2
+  moveInterval: 1
+  moveDuration: 0.2
+  color: {r: 1, g: 0.68, b: 0.2, a: 1}
+  scale: 1

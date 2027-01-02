@@ -131,11 +131,25 @@ namespace BadIceCream
                 if (fruit.scale <= 0f)
                     errors.Add($"[{id}] scale 必须大于 0（当前 {fruit.scale}）");
 
-                if (fruit.behavior == FruitBehavior.Roam)
+                // v12：除 Static 外的所有行为（Roam / Leap / Knight / IceHop）都是按 moveInterval 推进的自主移动
+                switch (fruit.behavior)
+                {
+                    case FruitBehavior.Static:
+                    case FruitBehavior.Roam:
+                    case FruitBehavior.Leap:
+                    case FruitBehavior.Knight:
+                    case FruitBehavior.IceHop:
+                        break;
+                    default:
+                        errors.Add($"[{id}] 未知水果行为类型 behavior = {(int)fruit.behavior}");
+                        break;
+                }
+
+                if (fruit.behavior != FruitBehavior.Static)
                 {
                     if (fruit.moveInterval <= 0f)
                     {
-                        errors.Add($"[{id}] 移动水果（Roam）的 moveInterval 必须大于 0（当前 {fruit.moveInterval}）");
+                        errors.Add($"[{id}] 移动水果（{fruit.behavior}）的 moveInterval 必须大于 0（当前 {fruit.moveInterval}）");
                     }
                     else
                     {

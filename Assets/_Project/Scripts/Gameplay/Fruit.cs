@@ -3,10 +3,11 @@ using UnityEngine;
 namespace BadIceCream
 {
     /// <summary>
-    /// 水果实体（功能扩展 v6：配置驱动 + 可自主移动；v7：逻辑改由固定 tick 推进；v8：可被冰墙冻住）：
-    ///   · 行为来自 SO_FruitConfig：Static 原地不动；Roam 每隔 moveInterval 秒（例如 1 秒=1 格）
-    ///     按 FruitRules 随机向 上/下/左/右 试一个可走方向移动一格（墙/冰/其它水果/敌人会挡路，被围住就原地等）；
-    ///   · AdvanceTick 由 LevelController 每个逻辑 tick 调用（计时、移动完成通知）；Update 只做旋转/浮动/位置插值表现；
+    /// 水果实体（功能扩展 v6：配置驱动 + 可自主移动；v7：逻辑改由固定 tick 推进；v8：可被冰墙冻住；v12：三种新步法）：
+    ///   · 行为来自 SO_FruitConfig：Static 原地不动；Roam 四向走一格；
+    ///     v12 新增 Leap（跨过中间 1 格落 2 格外）、Knight（马走日 8 向）、IceHop（掷骰方向紧贴冰墙则跳到冰墙对面，否则 Roam）；
+    ///     所有移动都由 FruitRules 选落点，落点被墙/冰/其它水果/敌人占据则顺延尝试，都不行原地等；
+    ///   · AdvanceTick 由 LevelController 每个逻辑 tick 调用（计时、移动完成通知）；Update 只做旋转/浮动/位置插值与跳跃弧线表现；
     ///   · 冰封（Freeze）：停止移动计时与补间、停止旋转浮动，且不可被收集；破掉所在格的冰后 Unfreeze 恢复。
     /// </summary>
     public sealed class Fruit : MonoBehaviour
@@ -22,7 +23,11 @@ namespace BadIceCream
 
         public FruitBehavior Behavior => Config != null ? Config.behavior : FruitBehavior.Static;
 
-        public bool IsRoaming => Behavior == FruitBehavior.Roam;
+        /// <summary>是否属于按 moveInterval 自主移动的水果（Roam / Leap / Knight / IceHop）。</summary>
+        public bool IsRoaming => Behavior != FruitBehavior.Static;
+
+        /// <summary>v12：本次移动是否带跳跃弧线（Roam 为贴地走，其余三种为跳跃）。</summary>
+        public bool IsJumping => _moving && _jumpHeight > 0f;
 
         /// <summary>移动间隔（秒）；Static 配置为 0。</summary>
         public float MoveInterval => Config != null && Config.moveInterval > 0f ? Config.moveInterval : 0f;
@@ -43,6 +48,7 @@ namespace BadIceCream
         private Vector3 _to;
         private float _baseY;
         private float _phase;
+        private float _jumpHeight;   // v12：跳跃弧线高度（0 = 贴地走）
 
         public void Init(LevelController controller, Vector2Int cell, SO_FruitConfig fruitConfig = null)
         {
@@ -54,6 +60,7 @@ namespace BadIceCream
             _timer = 0f;
             _moving = false;
             _elapsed = 0f;
+            _jumpHeight = 0f;
             IsFrozen = false;
         }
 
@@ -65,6 +72,7 @@ namespace BadIceCream
             _moving = false;
             _elapsed = 0f;
             _timer = 0f;
+            _jumpHeight = 0f;
             if (_controller != null)
                 transform.position = _controller.Grid.CellToWorld(Cell, _baseY);
         }
@@ -89,6 +97,7 @@ namespace BadIceCream
 
                 _elapsed = MoveDuration;
                 _moving = false;
+                _jumpHeight = 0f;
                 transform.position = _to;
                 if (_controller != null) _controller.OnFruitEnteredCell(Cell, this);
                 return;
@@ -116,7 +125,9 @@ namespace BadIceCream
             {
                 float duration = MoveDuration;
                 float t = duration > 0f ? Mathf.Clamp01(_elapsed / duration) : 1f;
-                transform.position = Vector3.Lerp(_from, _to, t);
+                Vector3 pos = Vector3.Lerp(_from, _to, t);
+                if (_jumpHeight > 0f) pos.y += Mathf.Sin(t * Mathf.PI) * _jumpHeight;
+                transform.position = pos;
                 return;
             }
 
@@ -125,18 +136,21 @@ namespace BadIceCream
             transform.position = p;
         }
 
-        /// <summary>随机向四边试走一格；方向由 FruitRules 决定（可走且没被角色占据才走）。</summary>
+        /// <summary>按配置行为选落点并起步；随机掷骰交给 FruitRules，落点必须可走且没被其它角色占据。</summary>
         private void TryMoveRandom()
         {
             if (_controller == null) return;
 
-            int roll = Random.Range(0, FruitRules.DirectionCount);
-            Vector2Int? next = FruitRules.PickNextCell(_controller.Grid, Cell, roll, c => _controller.IsBlockedByActorForFruit(c, this));
+            int rollCount = Behavior == FruitBehavior.Knight ? FruitRules.KnightDirectionCount : FruitRules.DirectionCount;
+            int roll = Random.Range(0, rollCount);
+            Vector2Int? next = FruitRules.PickCellForBehavior(Behavior, _controller.Grid, Cell, roll,
+                c => _controller.IsBlockedByActorForFruit(c, this));
             if (next == null) return;
 
             Cell = next.Value;
             _from = transform.position;
             _to = _controller.Grid.CellToWorld(next.Value, _baseY);
+            _jumpHeight = Behavior == FruitBehavior.Roam ? 0f : 0.55f;
             _elapsed = 0f;
             _moving = true;
             MoveCount++;
