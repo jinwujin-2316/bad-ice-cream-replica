@@ -24,6 +24,8 @@ namespace BadIceCream
     ///      将来联网只需把某个槽位的输入源换成网络来源（NetworkInputSource），规则层不用改。
     ///   9. 功能扩展 v10：玩家被敌人碰到后进入死亡状态（压扁成扁盘留在原地），敌人按原本节奏自然走过
     ///      （deathCrushDuration 秒的展示窗口，不做额外加速）再进入失败结算。
+    ///  10. 功能扩展 v11：水果按类型分波生成（顺序 = SO_GameConfig.fruits）；开局只生成第 1 波，
+    ///      一种水果被吃干净后才生成下一种，全部波次清空才过关。
     /// </summary>
     public sealed class LevelController : MonoBehaviour
     {
@@ -87,13 +89,25 @@ namespace BadIceCream
         public bool IsPlaying => _fsm.Current == GameState.Playing;
 
         public int TotalFruits { get; private set; }
-        public int RemainingFruits => _fruits.Count;
+
+        /// <summary>尚未被吃掉的水果数（含尚未生成的后续波次）；与 TotalFruits 一起驱动水果计数 HUD。</summary>
+        public int RemainingFruits => _fruits.Count + _unspawnedFruits;
+
+        /// <summary>当前已生成到第几波水果（1 起；0 = 尚未生成）。</summary>
+        public int CurrentFruitWave => _currentFruitWave + 1;
+
+        /// <summary>本关水果波次总数（按 SO_GameConfig.fruits 类型表顺序）。</summary>
+        public int FruitWaveCount => _fruitWaves.Count;
 
         /// <summary>当前存活的水果实体（测试/调试用；移动水果的 Cell 会随移动更新）。</summary>
         public IReadOnlyList<Fruit> Fruits => _fruits;
         public int Score { get; private set; }
 
         private readonly List<Fruit> _fruits = new List<Fruit>();
+        // 功能扩展 v11：按水果类型分组的波次；上一波吃干净才生成下一波
+        private readonly List<FruitWave> _fruitWaves = new List<FruitWave>();
+        private int _currentFruitWave = -1;
+        private int _unspawnedFruits;
         private readonly List<PlayerController> _players = new List<PlayerController>();
         // 功能扩展 v7：每个玩家槽位一个输入源（本地 = 键盘；将来联网 = 网络包）
         private readonly List<IInputSource> _inputSources = new List<IInputSource>();
@@ -170,8 +184,6 @@ namespace BadIceCream
             CreateMaterials();
             BuildBoard();
             SpawnEntities();
-
-            TotalFruits = _fruits.Count;
 
             if (initialState != GameState.Playing && initialState != GameState.LevelSelect)
                 initialState = GameState.MainMenu;
@@ -610,20 +622,16 @@ namespace BadIceCream
                 SpawnPlayer(i, Grid.PlayerStarts[i]);
             SetupInputSources();
 
-            // 实体 2：水果（功能扩展 v6）
-            //   地图字符 'F' → SO_GameConfig.defaultFruit（默认水果类型，如静态水果）
-            //   关卡 fruitSpawns 列表 → 指定水果类型（如会移动的水果）
-            foreach (Vector2Int cell in Grid.FruitCells)
-                SpawnFruit(cell, config.defaultFruit);
-
-            if (level != null && level.fruitSpawns != null)
-            {
-                foreach (FruitSpawn spawn in level.fruitSpawns)
-                {
-                    if (spawn == null || spawn.fruit == null) continue;
-                    SpawnFruit(new Vector2Int(spawn.x, spawn.y), spawn.fruit);
-                }
-            }
+            // 实体 2：水果（功能扩展 v6 配置驱动 / v11 按类型分波生成）
+            //   波次顺序 = SO_GameConfig.fruits 表顺序：第 1 波 = 地图 'F'（defaultFruit），
+            //   其后波次 = fruitSpawns 里对应类型的水果；开局只生成第 1 波
+            _fruitWaves.Clear();
+            _currentFruitWave = -1;
+            _fruitWaves.AddRange(FruitWaveRules.BuildWaves(Grid.FruitCells, level != null ? level.fruitSpawns : null, config));
+            TotalFruits = 0;
+            foreach (FruitWave wave in _fruitWaves) TotalFruits += wave.Count;
+            _unspawnedFruits = TotalFruits;
+            TrySpawnNextFruitWave();
 
             // 实体 3：敌人（功能扩展 v4；v9 生成时识别彼此，绝不叠在同一格）
             //   地图字符 'E' → SO_GameConfig.defaultEnemy（默认类型）
@@ -690,7 +698,47 @@ namespace BadIceCream
             return mat;
         }
 
-        // ---------- 水果（功能扩展 v6：配置驱动 / 可移动；v7：逻辑由 tick 驱动） ----------
+        // ---------- 水果（功能扩展 v6：配置驱动 / 可移动；v7：逻辑由 tick 驱动；v11：按类型分波生成） ----------
+
+        /// <summary>生成下一波水果（可能跳过无可用格子的波次）；返回是否成功生成了至少一个水果。</summary>
+        private bool TrySpawnNextFruitWave()
+        {
+            while (_currentFruitWave + 1 < _fruitWaves.Count)
+            {
+                _currentFruitWave++;
+                FruitWave wave = _fruitWaves[_currentFruitWave];
+                _unspawnedFruits -= wave.Count;
+                int before = _fruits.Count;
+
+                foreach (Vector2Int preferred in wave.SpawnCells)
+                {
+                    if (!FruitWaveRules.TryFindFreeCell(Grid, preferred, IsCellOccupiedByFruitWaveActor, out Vector2Int cell))
+                    {
+                        Debug.LogWarning($"[Level] 第 {_currentFruitWave + 1} 波水果出生格 ({preferred.x}, {preferred.y}) 附近没有可走空格，已跳过");
+                        continue;
+                    }
+                    SpawnFruit(cell, wave.Type);
+                }
+
+                Debug.Log($"[Level] 生成第 {_currentFruitWave + 1}/{_fruitWaves.Count} 波水果：{wave.TypeId} ×{_fruits.Count - before}");
+                if (_fruits.Count > before) return true;
+            }
+            return false;
+        }
+
+        /// <summary>新一波水果落点避让：活玩家、敌人（含补间中的起点/目标格）与已有水果。</summary>
+        private bool IsCellOccupiedByFruitWaveActor(Vector2Int cell)
+        {
+            if (IsCellOccupiedByPlayer(cell)) return true;
+            if (Enemies != null)
+            {
+                foreach (EnemyAI enemy in Enemies)
+                    if (enemy != null && enemy.Occupies(cell)) return true;
+            }
+            for (int i = 0; i < _fruits.Count; i++)
+                if (_fruits[i] != null && _fruits[i].Cell == cell) return true;
+            return false;
+        }
 
         /// <summary>按水果配置生成一个水果：外观（颜色/大小）与行为（静态/移动、间隔）都来自 SO_FruitConfig。</summary>
         private Fruit SpawnFruit(Vector2Int cell, SO_FruitConfig fruitConfig)
@@ -941,10 +989,18 @@ namespace BadIceCream
 
                 if (_fruits.Count == 0)
                 {
+                    // v11：这一波（这一种水果）吃干净后先生成下一波；没有后续波次才过关
+                    if (TrySpawnNextFruitWave())
+                    {
+                        _events.Publish(new FruitCountChangedEvent(RemainingFruits, TotalFruits, false));
+                        Debug.Log($"[Level] 上一种水果已吃干净，生成下一波水果（当前第 {CurrentFruitWave}/{FruitWaveCount} 波）");
+                        return;
+                    }
+
                     int bonus = ScoreRules.ClearBonus(config);
                     Score += bonus;
                     _events.Publish(new ScoreChangedEvent(Score, bonus, false));
-                    Debug.Log("[Level] 全部水果收集完成 —— 过关！");
+                    Debug.Log("[Level] 全部波次水果收集完成 —— 过关！");
                     FinishLevel(true);
                 }
                 return;

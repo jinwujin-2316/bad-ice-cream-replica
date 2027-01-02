@@ -115,7 +115,7 @@ namespace BadIceCream.EditorTools
                     Enemies = CountChar(grid, 'E'),
                     Ice = CountChar(grid, 'B'),
                     Par = level.parSteps,
-                    Result = LevelSolver.Solve(level),
+                    Result = LevelSolver.SolveWaves(level, config),
                 });
             }
             return rows;

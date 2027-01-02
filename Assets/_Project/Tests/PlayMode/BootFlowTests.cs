@@ -59,9 +59,17 @@ namespace BadIceCream.Tests
 
         private static void ClearAllFruits(LevelController lc)
         {
-            var snapshot = new List<Fruit>(lc.Fruits);
-            foreach (Fruit fruit in snapshot)
-                if (fruit != null) lc.OnPlayerEnteredCell(fruit.Cell, lc.Player);
+            // v11：按波次生成——上一波吃干净会生成下一波，循环吃完所有波次
+            for (int wave = 0; wave < 20 && lc.CurrentState == GameState.Playing; wave++)
+            {
+                var snapshot = new List<Fruit>(lc.Fruits);
+                if (snapshot.Count == 0) break;
+                foreach (Fruit fruit in snapshot)
+                {
+                    if (fruit != null && lc.CurrentState == GameState.Playing)
+                        lc.OnPlayerEnteredCell(fruit.Cell, lc.Player);
+                }
+            }
         }
 
         private static int CountFruits(SO_LevelConfig level)

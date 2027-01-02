@@ -1371,3 +1371,39 @@
 
 ### 四、下一步 / 联机接口
 - 联机接口更简洁：权威端不再需要同步 `IsCrushing` / 碾压方向，只需同步 `PlayerController.IsDead`、扁盘位置、敌人常规 `Cell`/`OriginCell`/补间进度与 `_defeatCrushRemaining`
+
+---
+
+## 2027-01-02 · [功能扩展 v11 待运行验证] 水果按类型分波生成：一种吃干净后再生成下一种
+
+**需求**：更新水果生成系统，一种水果被吃干净后，再生成第二种水果。
+
+### 一、原理
+- v6–v10 的开局 `SpawnEntities` 把地图 `'F'`（默认 `FR_Static` 静态红果）与关卡 `fruitSpawns`（`FR_Moving` 移动绿果）**同时生成**，两种水果混在一关里；过关条件是 `_fruits.Count == 0`。
+- v11 把水果生成拆成**按类型分组的有序波次**：波次顺序直接取 `SO_GameConfig.fruits` 表顺序（`defaultFruit` 最前，其后按表顺序，`fruitSpawns` 里未登记的类型补末尾），不再新增配置字段。地图 `'F'` 归入 `defaultFruit` 波，`fruitSpawns` 按各自 `fruit` 资产归波，空波剔除。这样第 1 关（无 `fruitSpawns`）只有 1 波、行为完全不变；第 2/3/4 关变成「先吃光红果 → 再生绿果 → 全清过关」。
+- 开局只生成第 1 波；`TotalFruits` 为全波计划总数，`RemainingFruits = _fruits.Count + _unspawnedFruits`，因此 HUD 从开局就显示整关剩余数，吃光第 1 波时剩余数不跳变（ eaten 1 个 + 下一波补上 1 个）。`CollectFruitAt` 在 `_fruits.Count == 0` 时先尝试 `TrySpawnNextFruitWave()`，只有没有后续波次才结算过关与通关奖励。
+- 波次生成时若计划出生格已被玩家 / 敌人（含补间中的起点与目标格）/ 已有水果 / 冰占用，`FruitWaveRules.TryFindFreeCell` 用 BFS 从首选格（不可走时从其相邻可走格）找最近空格，避免水果叠进角色或冰里；全被占则打 Warning 跳过并继续找下一波。
+- **L4.2/L4.3 口径同步**：`LevelSolver.SolveWaves` 按相同波次顺序分阶段 BFS，每阶段以上一阶段结束时的玩家格为起点并拼接路线；`LevelSolverMenu` 报告与 `SolverReplayTests` 改用 `SolveWaves`，保证「理论最优 = 真实规则」仍成立。旧 `Solve(level)` 单阶段模型保留给既有求解器单测。注：移动水果仍按出生格建模（与 v6 口径一致，不建模游走）。
+
+### 二、代码对应
+| 文件 | 对应原理 |
+| --- | --- |
+| `Core/FruitWaveRules.cs`（新） | `FruitWave` 波次结构、`BuildWaves` 按类型表分组、`TryFindFreeCell` BFS 最近空格，纯逻辑可单测 |
+| `Gameplay/LevelController.cs` | 新增 `_fruitWaves` / `_currentFruitWave` / `_unspawnedFruits` 与 `CurrentFruitWave` / `FruitWaveCount`；`SpawnEntities` 建波并只生成第 1 波；`TrySpawnNextFruitWave` + `IsCellOccupiedByFruitWaveActor`；`CollectFruitAt` 波次推进后才判过关；`RemainingFruits` 含未生成波次 |
+| `Config/LevelValidator.cs` | `fruitSpawns[i].fruit` 必须在 `SO_GameConfig.fruits` 表中（波次顺序有据），否则报错 |
+| `Core/LevelSolver.cs` | 新增 `SolveWaves(level, config)`；`Solve` 增可选 `startCell` 支持分阶段接续 |
+| `Editor/LevelSolverMenu.cs` | 报告改用 `SolveWaves(level, config)` |
+| `Tests/EditMode/FruitWaveRulesTests.cs`（新） | 7 例：分组顺序、单类型、空输入、首选格空闲/被占/被冰占/全堵 |
+| `Tests/PlayMode/FruitWaveSpawnTests.cs`（新） | 3 例：第 2 关先红后绿再过关 + 计分/HUD、出生格被冰占挪最近空格、第 1 关单波回归 |
+| `Tests/EditMode/LevelValidatorTests.cs` | +1：未知水果类型报「不在 SO_GameConfig.fruits 表中」 |
+| `Tests/PlayMode/{BootFlowTests,FruitBehaviorTests,FrozenFruitTests,SolverReplayTests}.cs` | 同步波次语义：清果循环吃完全部波次；移动水果用例先吃干净第 1 波；回放/可解性用 `SolveWaves` |
+
+### 三、验证
+- [x] Roslyn `%TEMP%/bic_check.sh`：exit 0（0 error / 0 warning）
+- [x] Unity 批处理（不加 `-quit`）：EditMode **205/205**、PlayMode **37/37**（合计 **242**）全绿，XML start-time 刷新为 2027-01-02 11:30
+- [x] 首轮即全绿；`SolverReplayTests` 与 4 关分波可解性均通过
+- [ ] **待用户手动验收（Boot → Play）**：进第 2 关，开局只见红色静态水果、移动绿果尚未出现；吃光全部红果后绿果立即出现并每秒游走一格；吃光绿果才弹过关结算；若绿果出生格被冰封则会在旁边空格出现
+
+### 四、下一步 / 联机接口
+- 波次由 `SO_GameConfig.fruits` 顺序与关卡静态配置决定，权威端在 `RunTick` 内按同一 `CollectFruitAt` → `TrySpawnNextFruitWave` 顺序执行即可；快照同步 `CurrentFruitWave`、`_unspawnedFruits` 与 `Fruits` 列表
+- 若想让第 2 波更「成批」，只需在关卡 `fruitSpawns` 中多摆几条 `FR_Moving`（或新增第三种 `SO_FruitConfig` 并加进 `SO_GameConfig.fruits` 表），系统会自动按表顺序多分一波，无需改代码；校验器会拦下未在表内的类型

@@ -418,6 +418,22 @@ namespace BadIceCream.Tests
         }
 
         [Test]
+        public void FruitSpawn_TypeNotInGameConfig_Reports()
+        {
+            var unknown = ScriptableObject.CreateInstance<SO_FruitConfig>();
+            unknown.fruitId = "FR_Unknown";
+            try
+            {
+                _level.fruitSpawns = new[] { new FruitSpawn { fruit = unknown, x = 3, y = 1 } };
+                AssertHasError(LevelValidator.Validate(_config), "不在 SO_GameConfig.fruits 表中");
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(unknown);
+            }
+        }
+
+        [Test]
         public void FruitSpawn_OverlapsEnemySpawn_Reports()
         {
             _level.enemySpawns = new[] { new EnemySpawn { enemy = _enemy, x = 3, y = 1 } };

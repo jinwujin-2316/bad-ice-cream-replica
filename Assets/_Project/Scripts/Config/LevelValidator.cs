@@ -240,10 +240,11 @@ namespace BadIceCream
 
             var seenIds = new HashSet<string>();
             for (int i = 0; i < c.levels.Length; i++)
-                ValidateLevel(c.levels[i], i, seenIds, errors);
+                ValidateLevel(c.levels[i], i, seenIds, c.fruits, errors);
         }
 
-        private static void ValidateLevel(SO_LevelConfig level, int index, HashSet<string> seenIds, List<string> errors)
+        private static void ValidateLevel(SO_LevelConfig level, int index, HashSet<string> seenIds,
+            SO_FruitConfig[] knownFruits, List<string> errors)
         {
             if (level == null)
             {
@@ -340,12 +341,13 @@ namespace BadIceCream
                 errors.Add($"[{id}] 至少要有 1 个敌人 E（当前 0 个）");
 
             ValidateEnemySpawns(level, id, grid, width, height, errors);
-            ValidateFruitSpawns(level, id, grid, width, height, errors);
+            ValidateFruitSpawns(level, id, grid, width, height, knownFruits, errors);
             ValidateSpawnOverlap(level, id, errors);
         }
 
-        /// <summary>功能扩展 v6：关卡额外水果摆放（fruitSpawns）——类型非空、坐标在界内且是空地、不重复。</summary>
-        private static void ValidateFruitSpawns(SO_LevelConfig level, string id, string[] grid, int width, int height, List<string> errors)
+        /// <summary>功能扩展 v6 / v11：额外水果摆放（fruitSpawns）——类型非空且在 config.fruits 表内（波次顺序有据）、坐标在界内且是空地、不重复。</summary>
+        private static void ValidateFruitSpawns(SO_LevelConfig level, string id, string[] grid, int width, int height,
+            SO_FruitConfig[] knownFruits, List<string> errors)
         {
             if (level.fruitSpawns == null) return;
 
@@ -361,6 +363,8 @@ namespace BadIceCream
 
                 if (spawn.fruit == null)
                     errors.Add($"[{id}] fruitSpawns[{i}] 未指定水果类型（fruit = null）");
+                else if (knownFruits == null || System.Array.IndexOf(knownFruits, spawn.fruit) < 0)
+                    errors.Add($"[{id}] fruitSpawns[{i}] 的水果类型不在 SO_GameConfig.fruits 表中（无法确定波次顺序）");
 
                 if (spawn.x < 0 || spawn.x >= width || spawn.y < 0 || spawn.y >= height)
                 {

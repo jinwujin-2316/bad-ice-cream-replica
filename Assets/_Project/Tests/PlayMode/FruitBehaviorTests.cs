@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using NUnit.Framework;
 using UnityEngine;
@@ -91,17 +92,27 @@ namespace BadIceCream.Tests
             Assert.AreEqual(1, level2.CurrentLevelIndex);
             Assert.AreEqual(GameState.Playing, level2.CurrentState);
 
-            Fruit moving = null;
+            // v11：开局只生成第 1 波静态水果；吃干净后才生成第 2 波移动水果
+            Assert.AreEqual(1, level2.CurrentFruitWave);
+            Assert.AreEqual(2, level2.FruitWaveCount);
             int staticCount = 0;
             foreach (Fruit fruit in level2.Fruits)
             {
                 if (fruit == null) continue;
-                if (fruit.IsRoaming) moving = fruit;
-                else if (fruit.Behavior == FruitBehavior.Static) staticCount++;
+                Assert.AreEqual(FruitBehavior.Static, fruit.Behavior, "第 1 波应只有默认静态水果");
+                staticCount++;
             }
+            Assert.GreaterOrEqual(staticCount, 1, "第 2 关第 1 波应有默认静态水果");
 
-            Assert.IsNotNull(moving, "第 2 关应摆放移动水果（fruitSpawns）");
-            Assert.GreaterOrEqual(staticCount, 1, "第 2 关应同时存在默认静态水果");
+            var wave1 = new List<Fruit>(level2.Fruits);
+            foreach (Fruit fruit in wave1)
+                if (fruit != null) level2.OnPlayerEnteredCell(fruit.Cell, level2.Player);
+            Assert.AreEqual(2, level2.CurrentFruitWave, "第 1 波吃干净后应进入第 2 波");
+
+            Fruit moving = null;
+            foreach (Fruit fruit in level2.Fruits)
+                if (fruit != null && fruit.IsRoaming) moving = fruit;
+            Assert.IsNotNull(moving, "第 2 关第 2 波应生成移动水果（fruitSpawns）");
             Assert.AreEqual(1f, moving.MoveInterval, 1e-4f, "移动间隔应为配置的 1 秒/格");
             Assert.AreEqual(0.2f, moving.MoveDuration, 1e-4f, "移动补间应为配置的 0.2 秒");
 
@@ -118,7 +129,7 @@ namespace BadIceCream.Tests
 
             foreach (Fruit fruit in level2.Fruits)
                 if (fruit != null && fruit.Behavior == FruitBehavior.Static)
-                    Assert.AreEqual(0, fruit.MoveCount, "同关静态水果不应移动");
+                    Assert.AreEqual(0, fruit.MoveCount, "静态水果不应移动");
         }
     }
 }

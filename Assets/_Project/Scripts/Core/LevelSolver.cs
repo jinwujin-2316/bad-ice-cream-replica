@@ -62,7 +62,88 @@ namespace BadIceCream
             return Solve(level.grid, maxStates, extraFruits);
         }
 
-        public static SolveResult Solve(string[] grid, int maxStates = DefaultMaxStates, Vector2Int[] extraFruitCells = null)
+        /// <summary>
+        /// 功能扩展 v11：按水果波次顺序分阶段求解（与真实规则一致：上一波吃干净后才生成下一波）。
+        /// 每一波以「上一波结束时的玩家格」为起点，拼接最优路线；总水果数、路线与得分口径与单波模型相同。
+        /// </summary>
+        public static SolveResult SolveWaves(SO_LevelConfig level, SO_GameConfig config = null, int maxStates = DefaultMaxStates)
+        {
+            if (level == null) return new SolveResult { Note = "关卡资产为空" };
+
+            var waves = FruitWaveRules.BuildWaves(CollectFruitCells(level.grid), level.fruitSpawns, config);
+            var watch = Stopwatch.StartNew();
+            var combined = new SolveResult();
+            var allMoves = new System.Text.StringBuilder();
+            Vector2Int? start = null;
+
+            for (int i = 0; i < waves.Count; i++)
+            {
+                Vector2Int[] extra = waves[i].SpawnCells.ToArray();
+                SolveResult phase = Solve(level.grid, maxStates, extra, start);
+                combined.StatesExplored += phase.StatesExplored;
+                if (!phase.Solved)
+                {
+                    combined.Note = $"第 {i + 1} 波（{waves[i].TypeId}）不可解：{phase.Note}";
+                    return Finish(combined, watch);
+                }
+                allMoves.Append(phase.MoveSequence);
+                start = phase.Path[phase.Path.Count - 1];
+            }
+
+            if (waves.Count == 0)
+            {
+                combined.Note = "关卡里没有水果波次";
+                return Finish(combined, watch);
+            }
+
+            combined.Solved = true;
+            combined.Moves = allMoves.Length;
+            combined.MoveSequence = allMoves.ToString();
+            combined.Path = BuildPath(level.grid, combined.MoveSequence);
+            return Finish(combined, watch);
+        }
+
+        private static List<Vector2Int> CollectFruitCells(string[] grid)
+        {
+            var cells = new List<Vector2Int>();
+            if (grid == null) return cells;
+            for (int row = 0; row < grid.Length; row++)
+            {
+                string line = grid[row];
+                if (string.IsNullOrEmpty(line)) continue;
+                for (int col = 0; col < line.Length; col++)
+                    if (line[col] == 'F') cells.Add(new Vector2Int(col, row));
+            }
+            return cells;
+        }
+
+        private static List<Vector2Int> BuildPath(string[] grid, string moveSequence)
+        {
+            var path = new List<Vector2Int>();
+            if (grid == null || grid.Length == 0 || string.IsNullOrEmpty(grid[0])) return path;
+            int height = grid.Length;
+            int width = grid[0].Length;
+            int pCell = -1;
+            for (int row = 0; row < height; row++)
+                for (int col = 0; col < width; col++)
+                    if (grid[row][col] == 'P') pCell = row * width + col;
+            if (pCell < 0) return path;
+
+            path.Add(new Vector2Int(pCell % width, pCell / width));
+            foreach (char m in moveSequence)
+            {
+                int d = System.Array.IndexOf(DirChars, m);
+                if (d < 0) continue;
+                int col = pCell % width + Dirs[d].x;
+                int row = pCell / width + Dirs[d].y;
+                pCell = row * width + col;
+                path.Add(new Vector2Int(col, row));
+            }
+            return path;
+        }
+
+        public static SolveResult Solve(string[] grid, int maxStates = DefaultMaxStates,
+            Vector2Int[] extraFruitCells = null, Vector2Int? startCell = null)
         {
             var watch = Stopwatch.StartNew();
             var result = new SolveResult();
@@ -130,8 +211,19 @@ namespace BadIceCream
                 }
             }
 
+            if (startCell.HasValue)
+            {
+                if (startCell.Value.x < 0 || startCell.Value.x >= width || startCell.Value.y < 0 || startCell.Value.y >= height)
+                {
+                    result.Note = "阶段起点超出地图范围";
+                    return Finish(result, watch);
+                }
+                playerCell = startCell.Value.y * width + startCell.Value.x;
+                hasPlayer = true;
+            }
+
             if (!hasPlayer) { result.Note = "地图里没有玩家出生点 P"; return Finish(result, watch); }
-            if (fruitCount == 0) { result.Note = "地图里没有水果 F"; return Finish(result, watch); }
+            if (fruitCount == 0) { result.Note = "本波没有水果"; return Finish(result, watch); }
 
             int fullMask = (1 << fruitCount) - 1;
             long start = Pack(playerCell, fullMask);

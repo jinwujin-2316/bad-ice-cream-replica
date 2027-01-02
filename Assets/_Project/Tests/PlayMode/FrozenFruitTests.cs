@@ -125,10 +125,16 @@ namespace BadIceCream.Tests
             var level2 = LevelController.Instance;
             Assert.AreEqual(GameState.Playing, level2.CurrentState);
 
+            // v11：先吃干净第 1 波静态水果，触发第 2 波移动水果生成
+            var wave1 = new List<Fruit>(level2.Fruits);
+            foreach (Fruit fruit in wave1)
+                if (fruit != null) level2.OnPlayerEnteredCell(fruit.Cell, level2.Player);
+            Assert.AreEqual(2, level2.CurrentFruitWave, "第 1 波吃干净后应生成第 2 波");
+
             Fruit moving = null;
             foreach (Fruit fruit in level2.Fruits)
                 if (fruit != null && fruit.IsRoaming) moving = fruit;
-            Assert.IsNotNull(moving, "第 2 关应有移动水果");
+            Assert.IsNotNull(moving, "第 2 关第 2 波应有移动水果");
 
             var dir = new Vector2Int(1, 0);
             Vector2Int fromCell = moving.Cell - dir;

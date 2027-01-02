@@ -43,7 +43,7 @@ namespace BadIceCream.Tests
         {
             var lc = LevelController.Instance;
             SO_LevelConfig level = lc.Config.levels[0];
-            SolveResult solved = LevelSolver.Solve(level);
+            SolveResult solved = LevelSolver.SolveWaves(level, lc.Config);
             Assert.IsTrue(solved.Solved, "LV_01 应可解");
             Assert.Greater(solved.Moves, 0);
 
@@ -90,7 +90,7 @@ namespace BadIceCream.Tests
 
             foreach (SO_LevelConfig level in lc.Config.levels)
             {
-                SolveResult r = LevelSolver.Solve(level);
+                SolveResult r = LevelSolver.SolveWaves(level, lc.Config);
                 Assert.IsTrue(r.Solved, $"{level.levelId}（{level.displayName}）应可解，实际：{r.Note}");
                 Assert.Greater(r.Moves, 0, $"{level.levelId} 的最少步数应 > 0");
             }
