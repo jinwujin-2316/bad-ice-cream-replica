@@ -264,20 +264,20 @@ namespace BadIceCream.Tests
             Assert.AreEqual(total - 1, lc.RemainingFruits, "P2 应能吃到水果");
             Assert.AreEqual(100, lc.Score, "吃到 1 个水果得 100 分");
 
-            // 敌人到达 P2 所在格：玩家被碾扁（死亡状态），敌人碾过后才进入结算
+            // 敌人到达 P2 所在格：玩家被踩扁（死亡状态），展示窗口过后才进入结算
             PlayerController p2 = lc.Players[1];
             Vector3 deathPos = p2.LogicPosition;
             lc.OnEnemyEnteredCell(p2.Cell, lc.Enemies[0]);
 
             Assert.IsTrue(p2.IsDead, "P2 被碰到应进入死亡状态");
             Assert.LessOrEqual(p2.transform.localScale.y, 0.1f, "死亡后应被压扁成扁盘");
-            Assert.IsTrue(lc.IsDefeatPending, "应先播放敌人碾过窗口");
-            Assert.IsFalse(finished, "碾压窗口期间不应立即结算");
+            Assert.IsTrue(lc.IsDefeatPending, "应先播放死亡展示窗口");
+            Assert.IsFalse(finished, "展示窗口期间不应立即结算");
 
             for (int i = 0; i < 90 && lc.CurrentState == GameState.Playing; i++)
                 lc.RunTick(i);
 
-            Assert.AreEqual(GameState.Result, lc.CurrentState, "碾压结束后应进入结算");
+            Assert.AreEqual(GameState.Result, lc.CurrentState, "展示窗口结束后应进入结算");
             Assert.AreEqual(deathPos.x, p2.transform.localPosition.x, 0.001f, "扁盘应留在原地（x）");
             Assert.AreEqual(deathPos.z, p2.transform.localPosition.z, 0.001f, "扁盘应留在原地（z）");
             Assert.LessOrEqual(p2.transform.localPosition.y, 0.1f, "扁盘应贴地");

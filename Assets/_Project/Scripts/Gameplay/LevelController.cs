@@ -22,8 +22,8 @@ namespace BadIceCream
     ///      IInputSource（本地 = KeyboardInputSource），每 tick 轮询得到 PlayerInputCommand 后应用到对应玩家；
     ///      支持本地同屏 2 人（Players 列表 + 'Q' 出生点），每名玩家独立冰技能冷却、互相挡路。
     ///      将来联网只需把某个槽位的输入源换成网络来源（NetworkInputSource），规则层不用改。
-    ///   9. 功能扩展 v10：玩家被敌人碰到后进入死亡状态（压扁成扁盘留在原地），敌人继续碾过死者
-    ///      （deathCrushDuration 秒）再进入失败结算。
+    ///   9. 功能扩展 v10：玩家被敌人碰到后进入死亡状态（压扁成扁盘留在原地），敌人按原本节奏自然走过
+    ///      （deathCrushDuration 秒的展示窗口，不做额外加速）再进入失败结算。
     /// </summary>
     public sealed class LevelController : MonoBehaviour
     {
@@ -109,11 +109,11 @@ namespace BadIceCream
         private GameEventBus _events;
         private SaveData _save;
         private int _sessionPlayerCount = 1;
-        // v10：玩家已被碾扁，正在让敌人碾过死者；窗口结束再进失败结算
+        // v10：玩家已被踩扁，短暂展示扁盘（敌人照常节奏走）；窗口结束再进失败结算
         private bool _defeatPending;
         private float _defeatCrushRemaining;
 
-        /// <summary>是否有玩家已死亡、正在播放「敌人碾过」窗口。</summary>
+        /// <summary>是否有玩家已死亡、正在播放死亡展示窗口。</summary>
         public bool IsDefeatPending => _defeatPending;
         private Material _floorLightMat;
         private Material _floorDarkMat;
@@ -235,14 +235,14 @@ namespace BadIceCream
                 if (!IsPlaying) return;
             }
 
-            // v10：已有人被碾扁 → 只推进敌人碾过死者（上面已推进），窗口结束再进失败结算；
+            // v10：已有人被踩扁 → 敌人照常按 Brain 节奏推进（上面已推进），窗口结束再进失败结算；
             //      这期间不再采样输入、不再吃水果、不再重复抓人判定
             if (_defeatPending)
             {
                 _defeatCrushRemaining -= dt;
                 if (_defeatCrushRemaining <= 0f)
                 {
-                    Debug.Log("[Level] 碾压结束 —— 失败！");
+                    Debug.Log("[Level] 死亡展示结束 —— 失败！");
                     FinishLevel(false);
                 }
                 return;
@@ -301,10 +301,9 @@ namespace BadIceCream
                 PlayerController player = _players[p];
                 if (player == null || player.IsDead) continue;
 
-                EnemyAI touching = FindTouchingEnemy(player);
-                if (touching != null)
+                if (FindTouchingEnemy(player) != null)
                 {
-                    OnPlayerCaught(player, touching);
+                    OnPlayerCaught(player);
                     return;
                 }
             }
@@ -903,7 +902,7 @@ namespace BadIceCream
                 {
                     if (enemy != null && enemy.Cell == cell)
                     {
-                        OnPlayerCaught(player, enemy);
+                        OnPlayerCaught(player);
                         return;
                     }
                 }
@@ -914,7 +913,7 @@ namespace BadIceCream
         {
             if (!IsPlaying || _defeatPending || enemy == null) return;
             PlayerController victim = LivePlayerAt(cell);
-            if (victim != null) OnPlayerCaught(victim, enemy);
+            if (victim != null) OnPlayerCaught(victim);
         }
 
         private PlayerController LivePlayerAt(Vector2Int cell)
@@ -952,7 +951,7 @@ namespace BadIceCream
             }
         }
 
-        /// <summary>兼容旧同步判负入口（直接结算，不播碾压）；真实抓人走 OnPlayerCaught(victim, crusher)。</summary>
+        /// <summary>兼容旧同步判负入口（直接结算，不播死亡展示）；真实抓人走 OnPlayerCaught(victim)。</summary>
         public void OnPlayerCaught()
         {
             if (!IsPlaying) return;
@@ -961,10 +960,10 @@ namespace BadIceCream
         }
 
         /// <summary>
-        /// 真实抓人：把接触到的存活玩家压扁成扁盘留在原地，让抓人的敌人沿方向连续碾过（BeginCrush），
-        /// 并暂停输入 / 吃水果 / 重复抓人；deathCrushDuration 秒后进入失败结算。
+        /// 真实抓人：把接触到的存活玩家压扁成扁盘留在原地；敌人**不做额外加速/强制迈步**，
+        /// 仍按 Brain 原本节奏自然走过，暂停输入 / 吃水果 / 重复抓人；deathCrushDuration 秒后进入失败结算。
         /// </summary>
-        private void OnPlayerCaught(PlayerController victim, EnemyAI crusher)
+        private void OnPlayerCaught(PlayerController victim)
         {
             if (!IsPlaying || _defeatPending || victim == null) return;
 
@@ -976,32 +975,12 @@ namespace BadIceCream
                 if (FindTouchingEnemy(other) != null) other.Die();
             }
 
-            if (crusher != null) crusher.BeginCrush(ChooseCrushDirection(crusher, victim));
-
             _defeatPending = true;
             _defeatCrushRemaining = config != null ? config.deathCrushDuration : 0.45f;
             for (int i = 0; i < _players.Count; i++)
                 if (_players[i] != null) _players[i].InputEnabled = false;
 
-            Debug.Log("[Level] 有玩家被敌人碾扁 —— 失败！");
-        }
-
-        /// <summary>碾压方向：优先沿敌人正在迈步的方向，否则朝死者所在格的主轴方向，最后回退上一次迈步方向。</summary>
-        private static Vector2Int ChooseCrushDirection(EnemyAI crusher, PlayerController victim)
-        {
-            if (crusher.IsMoving && crusher.Cell != crusher.OriginCell)
-                return crusher.Cell - crusher.OriginCell;
-            if (victim != null)
-            {
-                Vector2Int delta = victim.Cell - crusher.Cell;
-                if (delta != Vector2Int.zero)
-                {
-                    if (Mathf.Abs(delta.x) >= Mathf.Abs(delta.y))
-                        return new Vector2Int((int)Mathf.Sign(delta.x), 0);
-                    return new Vector2Int(0, (int)Mathf.Sign(delta.y));
-                }
-            }
-            return crusher.LastDirection != Vector2Int.zero ? crusher.LastDirection : new Vector2Int(1, 0);
+            Debug.Log("[Level] 有玩家被敌人踩扁 —— 失败！");
         }
 
         private void FinishLevel(bool win)

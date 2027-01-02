@@ -10,9 +10,9 @@ using UnityEngine.TestTools;
 namespace BadIceCream.Tests
 {
     /// <summary>
-    /// 功能扩展 v10（角色死亡状态 + 敌人碾过）PlayMode 测试：
+    /// 功能扩展 v10 / v10.1（角色死亡状态 + 敌人踩死不加速）PlayMode 测试：
     ///   · 敌人碰到玩家 → 玩家压扁成扁盘留在原地、停止输入与移动；
-    ///   · 抓人的敌人沿方向连续迈步碾过死者，碾压窗口结束后才进入失败结算；
+    ///   · 敌人不做额外加速/强制迈步，仍按 Brain 原本节奏自然走过，展示窗口结束后才进入失败结算；
     ///   · 死者不再挡住其他玩家与冰墙射线。
     /// </summary>
     public class PlayerDeathTests
@@ -124,14 +124,14 @@ namespace BadIceCream.Tests
             Assert.GreaterOrEqual(victim.transform.localScale.x, 0.9f, "扁盘应摊开（横向）");
             Assert.GreaterOrEqual(victim.transform.localScale.z, 0.9f, "扁盘应摊开（纵向）");
             Vector3 deadPos = victim.transform.localPosition;
-            Assert.AreEqual(GameState.Playing, lc.CurrentState, "碾压窗口内仍在游玩态，给玩家看到碾过过程");
-            Assert.IsFalse(finished, "碾压窗口内不应立即弹结算");
+            Assert.AreEqual(GameState.Playing, lc.CurrentState, "死亡展示窗口内仍在游玩态，给玩家看到扁盘");
+            Assert.IsFalse(finished, "死亡展示窗口内不应立即弹结算");
             Assert.IsNotNull(crusher);
 
             for (int i = 0; i < 120 && lc.CurrentState == GameState.Playing; i++)
                 lc.RunTick(1000 + i);
 
-            Assert.AreEqual(GameState.Result, lc.CurrentState, "碾压结束应进入失败结算");
+            Assert.AreEqual(GameState.Result, lc.CurrentState, "死亡展示窗口结束应进入失败结算");
             Assert.IsTrue(finished);
             Assert.IsFalse(captured.Win, "被碾死应为失败结算");
             Assert.AreEqual(deadPos, victim.transform.localPosition, "扁盘应留在原地不被移动");
@@ -139,30 +139,44 @@ namespace BadIceCream.Tests
         }
 
         [UnityTest]
-        public IEnumerator Enemy_CrushesOverFlattenedPlayer_AndKeepsMoving()
+        public IEnumerator Enemy_WalksPastFlattenedPlayer_AtNaturalPace()
         {
             yield return EnterLevel(0);
             var lc = LevelController.Instance;
             DriveUntilDefeat(lc, out PlayerController victim, out EnemyAI crusher);
 
-            Assert.IsTrue(crusher.IsCrushing, "抓到人的敌人应进入连续碾压迈步");
             Vector3 deadPos = victim.LogicPosition;
-            float minDist = float.MaxValue;
-            var visited = new HashSet<Vector2Int> { crusher.Cell };
+            float dt = lc.Clock.TickSeconds;
+            int minStepGapTicks = int.MaxValue;
+            int lastStepTick = -1;
+            Vector2Int lastCell = crusher.Cell;
+            int steps = 0;
+            float minDist = Vector3.Distance(crusher.LogicPosition, deadPos);
 
-            for (int i = 0; i < 45 && lc.IsPlaying; i++)
+            for (int i = 0; i < 120 && lc.IsPlaying; i++)
             {
-                lc.RunTick(2000 + i);
-                visited.Add(crusher.Cell);
+                int tick = 2000 + i;
+                lc.RunTick(tick);
+                if (crusher.Cell != lastCell)
+                {
+                    if (lastStepTick >= 0) minStepGapTicks = Mathf.Min(minStepGapTicks, tick - lastStepTick);
+                    lastStepTick = tick;
+                    lastCell = crusher.Cell;
+                    steps++;
+                }
                 Vector3 ep = crusher.LogicPosition;
                 float dx = ep.x - deadPos.x;
                 float dz = ep.z - deadPos.z;
                 minDist = Mathf.Min(minDist, Mathf.Sqrt(dx * dx + dz * dz));
             }
 
-            Assert.Less(minDist, 0.6f, "敌人应实际碾过死者所在位置");
-            Assert.GreaterOrEqual(visited.Count, 2, "碾压期间敌人应继续前进，而不是停在死者身上");
+            Assert.Less(minDist, 0.6f, "敌人应是在碰到玩家时将其踩扁");
+            int naturalMinGap = Mathf.FloorToInt(crusher.StepInterval / dt) - 2;
+            Assert.IsTrue(minStepGapTicks == int.MaxValue || minStepGapTicks >= naturalMinGap,
+                "敌人不得额外加速连迈两步（相邻起步间隔应不小于常规 stepInterval）");
+            Assert.LessOrEqual(steps, 2, "死亡展示窗口内敌人最多按自然节奏走 1~2 步");
             Assert.AreEqual(deadPos, victim.transform.localPosition, "扁盘不应被推移");
+            Assert.AreEqual(GameState.Result, lc.CurrentState, "展示窗口结束应进入失败结算");
         }
 
         [UnityTest]

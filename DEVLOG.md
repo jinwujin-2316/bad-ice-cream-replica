@@ -1343,3 +1343,31 @@
 ### 四、下一步 / 联机接口
 - 死亡与碾压都是纯逻辑字段：`PlayerController.IsDead` + 扁盘变换、`EnemyAI.IsCrushing`/`LastDirection`、`LevelController.IsDefeatPending`/`_defeatCrushRemaining`。联机权威端在 `RunTick` 内按同一顺序推进即可复现；快照同步 `IsDead`、死者位置、`Cell`/`OriginCell`/`_elapsed` 与 `_defeatCrushRemaining`
 - 若后续要「压扁动画」而非瞬时压扁，可把 `Die()` 的 scale 切换改由 tick 插值，规则层 `IsDead` 不受影响
+
+---
+
+## 2027-01-02 · [功能扩展 v10.1 待运行验证] 去掉碾压加速两步，敌人按自然节奏踩过
+
+**需求（用户反馈）**：删除碾过之后加速的那两步；不需要额外加速，自然点像顺便踩死的一样。
+
+### 一、原理
+- v10 的 `EnemyAI.BeginCrush(direction, steps=2)` 让抓人的敌人绕过 Brain 强制沿一个方向连迈 2 步，且走完一步后不等常规 `stepInterval` 下一 tick 立刻续步——视觉上像「特意加速碾过去」，与用户想要的手感不符。
+- v10.1 把这套碾压状态机整体删除：敌人踩死玩家后**完全不感知死亡事件**，仍由 `IEnemyBrain` 按自己的 `stepInterval` / `moveDuration` 决定下一步；由于 `EnemyBrainContext.PlayerCells` 把死者过滤成 `(-999,-999)`，追击者会自动转巡逻或继续追另一名存活玩家，看起来就是「路过时顺势踩扁」。
+- `PlayerController.Die()` 的扁盘表现、死者不再占位/吃水果/输入，以及 `deathCrushDuration=0.6s` 的死亡展示窗口（期间只推进实体逻辑、不采样输入、不重复抓人，窗口结束才 `FinishLevel(false)`）全部保留。这样玩家仍能看清扁盘留在原地，但敌人不再被额外加速。
+
+### 二、代码对应
+| 文件 | 对应原理 |
+| --- | --- |
+| `Gameplay/EnemyAI.cs` | 移除 `BeginCrush`、`IsCrushing`、`LastDirection`、`_crushDirection`、`_crushStepsRemaining` 及 `AdvanceTick` 的碾压续步与 `TryStep` 的强制步分支；`TryStep` 恢复只由 Brain 决策（玩家目标仍跳过 `IsDead`，敌人避让仍保留） |
+| `Gameplay/LevelController.cs` | `OnPlayerCaught(victim, crusher)` 简化为 `OnPlayerCaught(victim)`，删除 `ChooseCrushDirection` 与 `crusher.BeginCrush(...)` 调用；`CheckCatchDistance` / `OnPlayerEnteredCell` / `OnEnemyEnteredCell` 同步改调用；展示窗口与扁盘逻辑不变 |
+| `Config/SO_GameConfig.cs` | `deathCrushDuration` 的 Header/Tooltip 改为「死亡展示窗口：敌人按原本节奏自然走过，不做额外加速」（字段名与 0.6s 值不变，配置/校验/资产零改动） |
+| `Tests/PlayMode/PlayerDeathTests.cs` | 第 2 例改写为 `Enemy_WalksPastFlattenedPlayer_AtNaturalPace`：记录窗口内敌人相邻两次起步的 tick 间隔，断言 ≥ `floor(stepInterval / dt) - 2`（加速连迈两步的间隔约 13 tick，自然节奏 ≥ 25 tick），且窗口内不超过 2 步、扁盘不被推移 |
+| `Tests/PlayMode/LocalCoopTests.cs` | 注释同步为「死亡展示窗口」 |
+
+### 三、验证
+- [x] Roslyn `%TEMP%/bic_check.sh`：exit 0（0 error / 0 warning）
+- [x] Unity 批处理（不加 `-quit`）：EditMode **197/197**、PlayMode **34/34**（合计 **231**）全绿，XML start-time 刷新为 2027-01-02 11:13
+- [ ] **待用户手动验收（Boot → Play）**：第 1 关故意撞敌人 → 角色压扁成扁盘留在原地、敌人按正常速度顺便走过（没有突然加速连走两步），0.6s 后弹失败结算；按 R 重来恢复
+
+### 四、下一步 / 联机接口
+- 联机接口更简洁：权威端不再需要同步 `IsCrushing` / 碾压方向，只需同步 `PlayerController.IsDead`、扁盘位置、敌人常规 `Cell`/`OriginCell`/补间进度与 `_defeatCrushRemaining`
