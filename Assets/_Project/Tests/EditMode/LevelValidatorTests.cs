@@ -540,5 +540,45 @@ namespace BadIceCream.Tests
             AssertHasError(LevelValidator.Validate(_config), "键位 up 未绑定按键（KeyCode.None）");
         }
 
+        [Test]
+        public void Grid_30x30Square_IsAllowed()
+        {
+            var rows = new string[30];
+            for (int r = 0; r < 30; r++)
+            {
+                char[] line = new string('.', 30).ToCharArray();
+                line[0] = '#'; line[29] = '#';
+                if (r == 0 || r == 29) rows[r] = new string('#', 30);
+                else rows[r] = new string(line);
+            }
+            char[] top = rows[1].ToCharArray();
+            top[14] = 'P'; top[15] = 'Q'; top[4] = 'F';
+            rows[1] = new string(top);
+            char[] lower = rows[20].ToCharArray();
+            lower[20] = 'E';
+            rows[20] = new string(lower);
+            _level.grid = rows;
+
+            Assert.AreEqual(30, LevelValidator.MaxWidth);
+            Assert.AreEqual(30, LevelValidator.MaxHeight);
+            Assert.IsEmpty(LevelValidator.Validate(_config), "30×30 正方形地图应通过校验");
+        }
+
+        [Test]
+        public void Grid_Over30Dimension_Reports()
+        {
+            var tall = new string[31];
+            for (int r = 0; r < 31; r++) tall[r] = new string('#', 30);
+            _level.grid = tall;
+            AssertHasError(LevelValidator.Validate(_config), "行数 31 不在允许范围 5–30");
+
+            _level.grid = new[]
+            {
+                new string('#', 31), new string('#', 31), new string('#', 31),
+                new string('#', 31), new string('#', 31),
+            };
+            AssertHasError(LevelValidator.Validate(_config), "宽度 31 不在允许范围 5–30");
+        }
+
     }
 }

@@ -49,7 +49,7 @@ namespace BadIceCream.Tests
                 SaveService.Save(new SaveData
                 {
                     highestUnlocked = index,
-                    levelBestScores = new[] { 500, 0, 0, 0 },
+                    levelBestScores = new[] { 500, 0, 0, 0, 0, 0, 0, 0 },
                 }, savePath);
                 SceneManager.LoadScene("Boot");
                 yield return null;
@@ -121,9 +121,9 @@ namespace BadIceCream.Tests
             yield return EnterLevel(1, _savePath);
             var lc = LevelController.Instance;
 
-            // 在第 2 波计划出生格 (8,1) 提前造冰墙（从 (8,2) 向上）
-            Vector2Int preferred = new Vector2Int(8, 1);
-            IceActionResult iced = lc.UseIceAction(new Vector2Int(8, 2), new Vector2Int(0, -1));
+            // 在第 2 波计划出生格 (15,25) 提前造冰墙（从 (15,26) 向上）
+            Vector2Int preferred = new Vector2Int(15, 25);
+            IceActionResult iced = lc.UseIceAction(new Vector2Int(15, 26), new Vector2Int(0, -1));
             Assert.AreEqual(IceActionType.Build, iced.Type);
             Assert.IsTrue(lc.Grid.IsIce(preferred));
 

@@ -16,7 +16,10 @@ namespace BadIceCream
         private const float ButtonHeightTwoCols = 140f;
         private const float ButtonWidthThreeCols = 320f;
         private const float ButtonHeightThreeCols = 132f;
+        private const float ButtonWidthFourCols = 240f;
+        private const float ButtonHeightFourCols = 150f;
         private const float GapX = 56f;
+        private const float GapXFourCols = 20f;
         private const float GapY = 34f;
 
         private GameObject _root;
@@ -90,16 +93,18 @@ namespace BadIceCream
 
             if (count <= 0) return;
 
-            int columns = count <= 4 ? 2 : 3;
+            // 4 关以内 2 列，5–6 关 3 列，7 关以上 4 列（8 关 = 4×2，完整落在 1100×420 的网格区内）
+            int columns = count <= 4 ? 2 : (count <= 6 ? 3 : 4);
             int rows = (count + columns - 1) / columns;
-            float buttonWidth = columns == 2 ? ButtonWidthTwoCols : ButtonWidthThreeCols;
-            float buttonHeight = columns == 2 ? ButtonHeightTwoCols : ButtonHeightThreeCols;
+            float buttonWidth = columns == 2 ? ButtonWidthTwoCols : (columns == 3 ? ButtonWidthThreeCols : ButtonWidthFourCols);
+            float buttonHeight = columns == 2 ? ButtonHeightTwoCols : (columns == 3 ? ButtonHeightThreeCols : ButtonHeightFourCols);
+            float gapX = columns == 4 ? GapXFourCols : GapX;
 
             for (int i = 0; i < count; i++)
             {
                 int col = i % columns;
                 int row = i / columns;
-                float x = (col - (columns - 1) * 0.5f) * (buttonWidth + GapX);
+                float x = (col - (columns - 1) * 0.5f) * (buttonWidth + gapX);
                 float y = ((rows - 1) * 0.5f - row) * (buttonHeight + GapY);
 
                 int captured = i;
@@ -107,7 +112,7 @@ namespace BadIceCream
                     new Vector2(buttonWidth, buttonHeight), () => _onSelectLevel?.Invoke(captured), true);
 
                 Text label = button.GetComponentInChildren<Text>();
-                label.fontSize = columns == 2 ? 30 : 26;
+                label.fontSize = columns == 2 ? 30 : (columns == 3 ? 26 : 22);
                 label.lineSpacing = 1.08f;
 
                 _buttons.Add(button);

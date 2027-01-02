@@ -128,5 +128,19 @@ namespace BadIceCream.Tests
             Assert.AreEqual(grid.PlayerStart, grid.PlayerStarts[0]);
         }
 
+        [Test]
+        public void Grid_30x30Square_MapsCornersSymmetricallyAroundOrigin()
+        {
+            var rows = new string[30];
+            for (int r = 0; r < 30; r++) rows[r] = new string('#', 30);
+            var grid = new LevelGrid(rows);
+
+            Assert.AreEqual(30, grid.Width);
+            Assert.AreEqual(30, grid.Height);
+            Assert.AreEqual(new Vector3(-14.5f, 0f, 14.5f), grid.CellToWorld(new Vector2Int(0, 0)));
+            Assert.AreEqual(new Vector3(14.5f, 0f, -14.5f), grid.CellToWorld(new Vector2Int(29, 29)));
+            Assert.AreEqual(new Vector3(-0.5f, 0f, 0.5f), grid.CellToWorld(new Vector2Int(14, 14)));
+        }
+
     }
 }

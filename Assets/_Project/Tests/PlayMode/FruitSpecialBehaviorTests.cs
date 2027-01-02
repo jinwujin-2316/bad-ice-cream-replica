@@ -12,7 +12,7 @@ namespace BadIceCream.Tests
     /// 功能扩展 v12（三种新水果步法）PlayMode 测试：
     /// 用真实 Fruit 实体 + LevelController 固定 tick 驱动，验证 Leap / Knight / IceHop 的落点、
     /// 跳跃弧线、冰封解冻，以及三个新配置资产能正确加载进 SO_GameConfig.fruits 表。
-    /// 现有关卡摆放保持不变（只做配置与规则）。
+    /// 现有关卡摆放（第 5–8 关按 v11 波次实际使用三种新水果）不影响本测试对单个步法的确定性验证。
     /// </summary>
     public class FruitSpecialBehaviorTests
     {

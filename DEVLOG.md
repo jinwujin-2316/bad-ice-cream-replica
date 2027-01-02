@@ -1446,3 +1446,44 @@
 ### 四、下一步 / 联机接口
 - 三种步法的落点选择是纯函数（`FruitRules`），联机权威端只需同步 `SO_FruitConfig.behavior` 与每 tick 的 `roll` 种子即可复现；快照同步 `Fruit.Cell`、补间进度与 `IsFrozen`，`_jumpHeight` 仅表现层使用
 - 若之后要摆进关卡：新增 `fruitSpawns` 条目指向 `FR_Leap`/`FR_Knight`/`FR_IceHop`，v11 分波系统会自动按 `SO_GameConfig.fruits` 表顺序新增波次；注意求解器仍按出生格当静态计入，不建模跳跃步法
+
+---
+
+## 2027-01-02 · [功能扩展 v13 待运行验证] 30×30 正方形地图 + 8 关
+
+**需求**：将地图变成 30×30 的正方形地图，将关卡增加至 8 关。口径确认：8 关全部按 30×30 **重新设计并铺满全图**（不保留旧坐标），**相机拉远看全 30×30 并放大地面**。
+
+### 一、原理
+- **校验边界**：`LevelValidator.MaxWidth/MaxHeight` 21→30，仍保留单测用小地图（5–30），8 个实际关卡资产严格 30×30（外圈 `#`、内部 28×28 无内部墙）。`LevelSolver.CellBits=20` 天然支持 30×30=900 格，无需改动。
+- **视野几何**：相机 Euler X=60° 俯视棋盘，地面 Z 轴在屏幕竖直方向投影约 `30×sin60°≈26` 单位 → 正交半高（Size）需 ≥ 13；取 **16** 留 ~23% 余量，16:9 下水平视野 ≈ 56.9 单位足以覆盖 30 单位宽；`Ground` Plane 由 25×17 放大到 **40×40**，确保相机视野内地面铺满不露背景。
+- **8 关布局与难度曲线**：P/Q 统一居中 `(13,14)/(14,14)`（保持双人相邻），水果/敌人/冰块分布到四象限；`LV_01` 3 静态果单波入门 → `LV_02`–`LV_04` 4/6/7 静态果 + 1 移动绿果两波 → `LV_05`–`LV_08` 引入 v12 的 `FR_Leap`/`FR_Knight`/`FR_IceHop` 与 `FR_Moving` 组成 2–5 波；敌人 2→6 只（混放 Chaser/Patroller/Sentry）、初始冰 2→5 块。par 按理论最优 ×1.16 且至少 +4 步容错设定，8/8 全部「合理」。
+- **L4.2 求解器口径修复（重要）**：`SolveWaves` 此前每阶段调用 `Solve(level.grid, maxStates, extra, start)`，而 `Solve` 总是扫描地图里所有 `'F'` 作为本波水果 → 第 2 波及之后重复计入第 1 波已吃掉的地图水果，报告步数虚高、par 判「目标不可行」。本轮给 `Solve` 增加可选 `includeMapFruits = true`，`SolveWaves` 仅在第 1 波传 `true`，后续波只吃该波 `fruitSpawns`；地图 `'F'` 归 `defaultFruit` 首波，与真实分波规则一致。补了精确回归用例（9 步 vs 旧口径 13 步）。
+- **UI 布局**：`LevelSelectView` 按关卡数自动选列（≤4→2 列，5–6→3 列，≥7→4 列），8 关为 4×2（按钮 240×150、间距 20/34、字号 22），完整落在 1100×420 网格区内。
+
+### 二、代码对应
+| 文件 | 对应原理 |
+| --- | --- |
+| `Config/LevelValidator.cs` | `MaxWidth/MaxHeight` 21→30 |
+| `Scenes/Boot.unity` | 相机 `orthographic size` 6.5→16；Ground `m_LocalScale` (2.5,1,1.7)→(4,1,4) |
+| `Scripts/UI/LevelSelectView.cs` | 新增 4 列布局常量与 `count >= 7` 分支 |
+| `Config/LV_01.asset`–`LV_04.asset` | 重排为 30×30 铺满全图并更新 par / spawns |
+| `Config/LV_05.asset`–`LV_08.asset`（新，含 `.meta`） | 新增 4 关 30×30，UUID GUID 唯一 |
+| `Config/SO_GameConfig.asset` | `levels` 表追加 4 关引用（共 8 关） |
+| `Core/LevelSolver.cs` | `Solve` 增 `includeMapFruits` 可选参数；`SolveWaves` 仅首波计入地图 `'F'` |
+| `Tests/EditMode/LevelValidatorTests.cs` | +2：30×30 放行、31 行/列超上限报错 |
+| `Tests/EditMode/LevelGridTests.cs` | +1：30×30 四角关于原点对称 |
+| `Tests/EditMode/LevelSolverTests.cs` | +1：分波求解不重复计入地图 `'F'`；配置关卡数断言 8 |
+| `Tests/PlayMode/SolverReplayTests.cs` | 配置关卡数断言 8 |
+| `Tests/PlayMode/{BootFlowTests,EnemySeparationPlayModeTests,EnemyAiTypesTests,FruitBehaviorTests,FrozenFruitTests,FruitWaveSpawnTests,LocalCoopTests,FruitSpecialBehaviorTests}.cs` | 最后一关 3→7、存档数组 4→8、8 关 30×30 校验、第 8 关 6 敌人压力验证、第 2 波出生格与双人 P/Q 坐标改为动态/新坐标、注释同步 |
+| `docs/reports/level-solvability.md` + `level-curve.svg` | 重生成 8 关报告与曲线 |
+
+### 三、验证
+- [x] Roslyn `%TEMP%/bic_check.sh`：exit 0（0 error / 0 warning）
+- [x] Unity 批处理（不加 `-quit`）：EditMode **229/229**、PlayMode **42/42**（合计 **271**）全绿，XML start-time 刷新为 2027-01-02 20:26 / 20:27
+- [x] `GenerateReport`：8/8 可解、par 全部「合理」；理论最少步数 63→111→125→125→128→139→141→168，搜索状态 4896→11200→40564→87589→160472→43758→78883→79539（最大 160472，远低于 2,000,000 上限）
+- [x] 过程中修复 3 处测试自身假设（30×30 用例误写 3 个 P/Q、双人左移格数动态化、多敌人抓人者锁定与 xz 接触判定）与 1 处求解器分波口径 bug
+- [ ] **待用户手动验收（Boot → Play）**：选关界面 8 关 4×2 布局与逐关解锁；第 1 关 30×30 全图视野、P/Q 居中；第 2 关先红后绿；第 5–8 关后波可见橙（2 格跃进）/紫（马走日）/青（跃冰）水果
+
+### 四、下一步 / 联机接口
+- 地图尺寸只影响 `LevelGrid` 与 `LevelValidator` 常量，联机权威端仍按 `(col,row)` 与固定 tick 同步；30×30=900 格在求解器 `CellBits=20` 打包范围内，快照无需改结构
+- `docs/reports/perf-benchmark.md` 仍是 4 关 21×13 版数据，若需要 L4.3 第二佐证的最新数值，可重跑 `BadIceCream.EditorTools.PerfBenchmark.RunBenchmark` 刷新（单次报告求解 8 关合计 < 0.5 s，但 8 关 6 敌人的寻路调用密度上升，值得复测）

@@ -86,7 +86,7 @@ namespace BadIceCream.Tests
         public IEnumerator ConfiguredLevels_AreAllSolvable()
         {
             var lc = LevelController.Instance;
-            Assert.GreaterOrEqual(lc.Config.levels.Length, 4, "L4.2 起应至少配置 4 关");
+            Assert.AreEqual(8, lc.Config.levels.Length, "功能扩展 v13 应配置 8 关");
 
             foreach (SO_LevelConfig level in lc.Config.levels)
             {

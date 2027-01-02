@@ -78,8 +78,10 @@ namespace BadIceCream
 
             for (int i = 0; i < waves.Count; i++)
             {
+                // 地图 'F' 只属于第 1 波（defaultFruit 波）；后续波只求解该波 fruitSpawns 的水果，
+                // 否则会把上一波已吃掉的地图水果重复计入，导致理论步数与真实分波规则不一致
                 Vector2Int[] extra = waves[i].SpawnCells.ToArray();
-                SolveResult phase = Solve(level.grid, maxStates, extra, start);
+                SolveResult phase = Solve(level.grid, maxStates, extra, start, i == 0);
                 combined.StatesExplored += phase.StatesExplored;
                 if (!phase.Solved)
                 {
@@ -143,7 +145,7 @@ namespace BadIceCream
         }
 
         public static SolveResult Solve(string[] grid, int maxStates = DefaultMaxStates,
-            Vector2Int[] extraFruitCells = null, Vector2Int? startCell = null)
+            Vector2Int[] extraFruitCells = null, Vector2Int? startCell = null, bool includeMapFruits = true)
         {
             var watch = Stopwatch.StartNew();
             var result = new SolveResult();
@@ -182,7 +184,7 @@ namespace BadIceCream
                         hasPlayer = true;
                         playerCell = cell;
                     }
-                    else if (ch == 'F')
+                    else if (ch == 'F' && includeMapFruits)
                     {
                         if (fruitCount >= MaxFruits)
                         {

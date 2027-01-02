@@ -27,8 +27,8 @@ namespace BadIceCream.Tests
             SaveService.OverridePath = _savePath;
             SaveService.Save(new SaveData
             {
-                highestUnlocked = 3,
-                levelBestScores = new[] { 500, 500, 500, 0 },
+                highestUnlocked = 7,
+                levelBestScores = new[] { 500, 500, 500, 500, 500, 500, 500, 0 },
             }, _savePath);
 
             SceneManager.LoadScene("Boot");
@@ -86,10 +86,14 @@ namespace BadIceCream.Tests
         [UnityTest]
         public IEnumerator AllLevels_SpawnEnemies_WithoutOverlap()
         {
-            for (int level = 0; level < 4; level++)
+            int levelCount = LevelController.Instance.Config.levels.Length;
+            Assert.AreEqual(8, levelCount, "应配置 8 关");
+            for (int level = 0; level < levelCount; level++)
             {
                 yield return EnterLevel(level);
                 var lc = LevelController.Instance;
+                Assert.AreEqual(30, lc.Grid.Width, $"第 {level + 1} 关宽度应为 30");
+                Assert.AreEqual(30, lc.Grid.Height, $"第 {level + 1} 关高度应为 30");
                 Assert.GreaterOrEqual(lc.Enemies.Length, 2, $"第 {level + 1} 关应至少 2 个敌人");
                 var initial = new HashSet<Vector2Int>();
                 foreach (EnemyAI e in lc.Enemies)
@@ -101,9 +105,9 @@ namespace BadIceCream.Tests
         [UnityTest]
         public IEnumerator ManyEnemies_StepManyTicks_NeverOccupySameCell()
         {
-            yield return EnterLevel(3); // 第 4 关：4 个敌人（3 个 'E' + 1 个 enemySpawns）
+            yield return EnterLevel(7); // 第 8 关：6 个敌人（4 个 'E' + 2 个 enemySpawns）
             var lc = LevelController.Instance;
-            Assert.AreEqual(4, lc.Enemies.Length, "第 4 关应有 4 个敌人参与压力验证");
+            Assert.AreEqual(6, lc.Enemies.Length, "第 8 关应有 6 个敌人参与压力验证");
             AssertNoEnemyOverlap(lc.Enemies, "开局");
 
             int ticks = 0;

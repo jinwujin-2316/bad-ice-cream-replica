@@ -230,8 +230,8 @@ namespace BadIceCream.Tests
             // 预置一个「已解锁到最后一关」的存档，再重新加载场景
             SaveService.Save(new SaveData
             {
-                highestUnlocked = 3,
-                levelBestScores = new[] { 500, 600, 700, 0 },
+                highestUnlocked = 7,
+                levelBestScores = new[] { 500, 600, 700, 800, 900, 1000, 1100, 0 },
             }, _savePath);
             yield return ReloadBoot();
 
@@ -240,21 +240,22 @@ namespace BadIceCream.Tests
             LevelFinishedEvent captured = default(LevelFinishedEvent);
 
             OpenLevelSelect(lc);
-            StartLevel(lc, 3);
-            // 选的是第 4 关（当前加载的是第 1 关）→ 走重载换关，等新场景加载完再断言
+            int last = lc.Config.levels.Length - 1;
+            StartLevel(lc, last);
+            // 选的是最后一关（当前加载的是第 1 关）→ 走重载换关，等新场景加载完再断言
             for (int i = 0; i < 10 && ReferenceEquals(LevelController.Instance, lc); i++)
                 yield return null;
             yield return null;
 
-            var level4 = LevelController.Instance;
-            Assert.IsNotNull(level4);
-            Assert.AreNotSame(lc, level4, "选非当前关应重载场景");
-            Assert.AreEqual(GameState.Playing, level4.CurrentState, "已解锁的最后一关应可进入");
-            Assert.AreEqual(3, level4.CurrentLevelIndex);
-            Assert.AreEqual(CountFruits(level4.Config.levels[3]), level4.TotalFruits, "水果数应对应第 4 关");
+            var lastLevel = LevelController.Instance;
+            Assert.IsNotNull(lastLevel);
+            Assert.AreNotSame(lc, lastLevel, "选非当前关应重载场景");
+            Assert.AreEqual(GameState.Playing, lastLevel.CurrentState, "已解锁的最后一关应可进入");
+            Assert.AreEqual(last, lastLevel.CurrentLevelIndex);
+            Assert.AreEqual(CountFruits(lastLevel.Config.levels[last]), lastLevel.TotalFruits, "水果数应对应最后一关");
 
-            level4.Events.Subscribe<LevelFinishedEvent>(e => { finished = true; captured = e; });
-            ClearAllFruits(level4);
+            lastLevel.Events.Subscribe<LevelFinishedEvent>(e => { finished = true; captured = e; });
+            ClearAllFruits(lastLevel);
 
             Assert.IsTrue(finished);
             Assert.IsTrue(captured.Win);
@@ -262,10 +263,10 @@ namespace BadIceCream.Tests
             Assert.IsFalse(captured.HasNextLevel);
 
             // 最后一关没有下一关：再发 NextLevel 不应重载
-            level4.Events.Publish(new GameRequestEvent(GameRequestType.NextLevel, "test"));
+            lastLevel.Events.Publish(new GameRequestEvent(GameRequestType.NextLevel, "test"));
             yield return null;
-            Assert.AreSame(level4, LevelController.Instance, "最后一关点下一关不应重载场景");
-            Assert.AreEqual(GameState.Result, level4.CurrentState);
+            Assert.AreSame(lastLevel, LevelController.Instance, "最后一关点下一关不应重载场景");
+            Assert.AreEqual(GameState.Result, lastLevel.CurrentState);
         }
 
         [UnityTest]

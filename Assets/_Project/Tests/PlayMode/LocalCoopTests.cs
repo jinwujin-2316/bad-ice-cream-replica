@@ -136,23 +136,27 @@ namespace BadIceCream.Tests
 
             Vector2Int p1Start = lc.Players[0].Cell;
             Vector2Int p2Start = lc.Players[1].Cell;
-            Assert.AreEqual(new Vector2Int(2, 2), p1Start, "LV_01 的 P 在 (2,2)");
-            Assert.AreEqual(new Vector2Int(3, 2), p2Start, "LV_01 的 Q 在 (3,2)");
+            Assert.AreEqual(lc.Grid.PlayerStart, p1Start, "P1 出生在 'P'");
+            Assert.AreEqual(lc.Grid.SecondPlayerStart, p2Start, "P2 出生在 'Q'");
+            Assert.AreEqual(p1Start + new Vector2Int(1, 0), p2Start, "P/Q 相邻（P 在左、Q 在右）");
 
             yield return new WaitForSeconds(0.32f);
 
-            // P1 只收到自己的命令：往左走到 (1,2)（再往左是边界墙）——P2 原地不动
-            Assert.AreEqual(new Vector2Int(1, 2), lc.Players[0].Cell, "P1 应按自己输入源的命令移动");
+            // P1 只收到自己的命令：向左移动（0.32s 约 2–3 格）——P2 原地不动
+            Assert.Less(lc.Players[0].Cell.x, p1Start.x, "P1 应按自己输入源的命令向左移动");
+            Assert.Greater(lc.Players[0].Cell.x, 1, "P1 仍在地图内");
+            Assert.AreEqual(p1Start.y, lc.Players[0].Cell.y);
             Assert.AreEqual(p2Start, lc.Players[1].Cell, "P2 没有输入，不应被 P1 的输入带着动");
+            int p1StoppedX = lc.Players[0].Cell.x;
 
             // 换过来：只给 P2 向下命令
             p1Source.Dir = Vector2Int.zero;
             p2Source.Dir = new Vector2Int(0, 1);
             yield return new WaitForSeconds(0.30f);
 
-            Assert.AreEqual(1, lc.Players[0].Cell.x, "P1 停住");
-            Assert.AreEqual(2, lc.Players[0].Cell.y);
-            Assert.AreEqual(3, lc.Players[1].Cell.x, "P2 沿同一列向下");
+            Assert.AreEqual(p1StoppedX, lc.Players[0].Cell.x, "P1 停住");
+            Assert.AreEqual(p1Start.y, lc.Players[0].Cell.y);
+            Assert.AreEqual(p2Start.x, lc.Players[1].Cell.x, "P2 沿同一列向下");
             Assert.Greater(lc.Players[1].Cell.y, p2Start.y, "P2 应已向下移动");
 
             p2Source.Dir = Vector2Int.zero;
@@ -222,25 +226,26 @@ namespace BadIceCream.Tests
 
             PlayerController p1 = lc.Players[0];
             PlayerController p2 = lc.Players[1];
-            Assert.AreEqual(new Vector2Int(2, 2), p1.Cell);
-            Assert.AreEqual(new Vector2Int(3, 2), p2.Cell, "LV_01 的 P 与 Q 相邻");
+            Vector2Int p1Cell = p1.Cell;
+            Vector2Int p2Cell = p2.Cell;
+            Assert.AreEqual(p1Cell + new Vector2Int(1, 0), p2Cell, "P 与 Q 相邻（P 在左、Q 在右）");
 
             // 玩家互相挡路：P1 想往右走进 P2 的格子 → 走不动，但面向会更新
             Assert.IsFalse(p1.TryStep(new Vector2Int(1, 0)), "P1 不能走进 P2 所在格");
-            Assert.AreEqual(new Vector2Int(2, 2), p1.Cell, "被挡住时位置不变");
+            Assert.AreEqual(p1Cell, p1.Cell, "被挡住时位置不变");
             Assert.AreEqual(new Vector2Int(1, 0), p1.Facing, "被挡住也会更新面向");
 
             Assert.IsFalse(p2.TryStep(new Vector2Int(-1, 0)), "P2 不能走进 P1 所在格");
-            Assert.AreEqual(new Vector2Int(3, 2), p2.Cell);
+            Assert.AreEqual(p2Cell, p2.Cell);
 
             // 造冰射线遇到另一名玩家停在它前面：P1 朝右（紧邻 P2）→ 不在 P2 格子造冰
             lc.UseIceAction(p1.Cell, new Vector2Int(1, 0));
-            Assert.IsFalse(lc.Grid.IsIce(new Vector2Int(3, 2)), "不能把冰造到另一名玩家所在格");
-            Assert.AreEqual(new Vector2Int(3, 2), p2.Cell, "P2 不应被冰影响");
+            Assert.IsFalse(lc.Grid.IsIce(p2Cell), "不能把冰造到另一名玩家所在格");
+            Assert.AreEqual(p2Cell, p2.Cell, "P2 不应被冰影响");
 
             // P2 朝左（紧邻 P1）同理
             lc.UseIceAction(p2.Cell, new Vector2Int(-1, 0));
-            Assert.IsFalse(lc.Grid.IsIce(new Vector2Int(2, 2)), "反向同理");
+            Assert.IsFalse(lc.Grid.IsIce(p1Cell), "反向同理");
             yield return null;
         }
 

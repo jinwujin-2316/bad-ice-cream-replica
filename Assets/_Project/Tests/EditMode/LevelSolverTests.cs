@@ -136,7 +136,7 @@ namespace BadIceCream.Tests
         {
             var config = UnityEditor.AssetDatabase.LoadAssetAtPath<SO_GameConfig>("Assets/_Project/Config/SO_GameConfig.asset");
             Assert.IsNotNull(config, "应能找到 SO_GameConfig.asset");
-            Assert.GreaterOrEqual(config.levels.Length, 4, "L4.2 起应至少配置 4 关");
+            Assert.AreEqual(8, config.levels.Length, "功能扩展 v13 应配置 8 关");
 
             foreach (SO_LevelConfig level in config.levels)
             {
@@ -167,6 +167,35 @@ namespace BadIceCream.Tests
 
             Assert.IsTrue(withSpawn.Solved);
             Assert.AreEqual(8, withSpawn.Moves, "把 fruitSpawns 的水果计入后，两个水果的最短路线为 8 步");
+
+            UnityEngine.Object.DestroyImmediate(level);
+        }
+
+        [Test]
+        public void SolveWaves_LaterWaves_DoNotRecountMapFruits()
+        {
+            var config = UnityEditor.AssetDatabase.LoadAssetAtPath<SO_GameConfig>("Assets/_Project/Config/SO_GameConfig.asset");
+            Assert.IsNotNull(config);
+
+            var level = ScriptableObject.CreateInstance<SO_LevelConfig>();
+            level.levelId = "T_Wave";
+            level.grid = new[]
+            {
+                "########",
+                "#PF....#",
+                "#......#",
+                "#.....F#",
+                "#......#",
+                "########",
+            };
+            // 第 1 波：地图 2 个 'F'，从 (1,1) → (2,1) → (6,3) = 7 步；
+            // 第 2 波：只吃该波 fruitSpawns (6,1)，从 (6,3) → (6,1) = 2 步；合计 9 步。
+            // 若后续波错误地重复计入地图 'F'，则第 2 波还要折返 (2,1)，步数会变成 13。
+            level.fruitSpawns = new[] { new FruitSpawn { fruit = config.fruits[1], x = 6, y = 1 } };
+
+            SolveResult r = LevelSolver.SolveWaves(level, config);
+            Assert.IsTrue(r.Solved, "分波求解应可解，实际：" + r.Note);
+            Assert.AreEqual(9, r.Moves, "后续波只求解本波水果，不得重复计入地图 'F'");
 
             UnityEngine.Object.DestroyImmediate(level);
         }

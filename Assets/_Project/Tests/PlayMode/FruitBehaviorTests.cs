@@ -74,7 +74,7 @@ namespace BadIceCream.Tests
             SaveService.Save(new SaveData
             {
                 highestUnlocked = 1,
-                levelBestScores = new[] { 500, 0, 0, 0 },
+                levelBestScores = new[] { 500, 0, 0, 0, 0, 0, 0, 0 },
             }, _savePath);
             SceneManager.LoadScene("Boot");
             yield return null;

@@ -80,6 +80,13 @@ namespace BadIceCream.Tests
             Assert.AreEqual(GameState.Playing, LevelController.Instance.CurrentState);
         }
 
+        private static float HorizontalDistance(Vector3 a, Vector3 b)
+        {
+            float dx = a.x - b.x;
+            float dz = a.z - b.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
+        }
+
         private static EnemyAI NearestEnemy(LevelController lc, Vector3 pos)
         {
             EnemyAI best = null;
@@ -103,7 +110,24 @@ namespace BadIceCream.Tests
                 lc.RunTick(tick);
             Assert.IsTrue(lc.IsDefeatPending, "应在限定 tick 内被敌人碰到并碾扁");
             Assert.IsTrue(victim.IsDead, "被碰到的玩家应进入死亡状态");
-            crusher = NearestEnemy(lc, victim.LogicPosition);
+
+            // 抓人可能来自 CheckCatchDistance（距离 < 0.6）或 OnEnemyEnteredCell（踏入死者格）；
+            // 多敌人 30×30 布局下优先锁定真正触发抓人的敌人，避免选到路过的其他敌人
+            crusher = null;
+            float bestDist = float.MaxValue;
+            foreach (EnemyAI e in lc.Enemies)
+            {
+                if (e == null) continue;
+                Vector3 ep = e.LogicPosition;
+                float dx = ep.x - victim.LogicPosition.x;
+                float dz = ep.z - victim.LogicPosition.z;
+                float d2 = dx * dx + dz * dz;
+                if (d2 < 0.36f && d2 < bestDist) { bestDist = d2; crusher = e; }
+            }
+            if (crusher == null)
+                foreach (EnemyAI e in lc.Enemies)
+                    if (e != null && e.Cell == victim.Cell) { crusher = e; break; }
+            if (crusher == null) crusher = NearestEnemy(lc, victim.LogicPosition);
             Assert.IsNotNull(crusher);
         }
 
@@ -151,7 +175,7 @@ namespace BadIceCream.Tests
             int lastStepTick = -1;
             Vector2Int lastCell = crusher.Cell;
             int steps = 0;
-            float minDist = Vector3.Distance(crusher.LogicPosition, deadPos);
+            float minDist = HorizontalDistance(crusher.LogicPosition, deadPos);
 
             for (int i = 0; i < 120 && lc.IsPlaying; i++)
             {
@@ -164,13 +188,12 @@ namespace BadIceCream.Tests
                     lastCell = crusher.Cell;
                     steps++;
                 }
-                Vector3 ep = crusher.LogicPosition;
-                float dx = ep.x - deadPos.x;
-                float dz = ep.z - deadPos.z;
-                minDist = Mathf.Min(minDist, Mathf.Sqrt(dx * dx + dz * dz));
+                minDist = Mathf.Min(minDist, HorizontalDistance(crusher.LogicPosition, deadPos));
             }
 
-            Assert.Less(minDist, 0.6f, "敌人应是在碰到玩家时将其踩扁");
+            // 抓人既可能来自连续距离判定（< 0.6），也可能来自格子进入判定（敌人补间中点与死者 xz 距离可到 0.707），
+            // 因此按 xz 平面接触范围（< 1.05 格）确认这就是踩到死者的那只敌人
+            Assert.Less(minDist, 1.05f, "敌人应是在碰到玩家时将其踩扁");
             int naturalMinGap = Mathf.FloorToInt(crusher.StepInterval / dt) - 2;
             Assert.IsTrue(minStepGapTicks == int.MaxValue || minStepGapTicks >= naturalMinGap,
                 "敌人不得额外加速连迈两步（相邻起步间隔应不小于常规 stepInterval）");

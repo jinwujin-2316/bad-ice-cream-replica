@@ -12,9 +12,9 @@ namespace BadIceCream
     public static class LevelValidator
     {
         public const int MinWidth = 5;
-        public const int MaxWidth = 21;
+        public const int MaxWidth = 30;
         public const int MinHeight = 5;
-        public const int MaxHeight = 21;
+        public const int MaxHeight = 30;
         private const string AllowedChars = ". # B F P E Q";
 
         /// <summary>校验整份配置；返回空列表表示全部通过。config 为 null 也会返回一条错误而不是抛异常。</summary>
