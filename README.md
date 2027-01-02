@@ -91,6 +91,8 @@
 | 三种新水果步法（v12） | 新增 `FruitBehavior` 三种并配 `FR_Leap` / `FR_Knight` / `FR_IceHop` 资产（已加入 `SO_GameConfig.fruits` 表）：**Leap 跃进一格**＝跨过中间 1 格落到 2 格外（中间可是墙/冰/角色）；**Knight 马走日**＝8 个「2+1」L 形落点（不蹩马腿）；**IceHop 遇冰墙跳跃到冰墙对面**＝掷骰方向紧贴冰墙且对面可落脚时跳过冰墙落 2 格外，否则回退 Roam 走相邻一格；三种都带跳跃弧线，落点须可走且未被其它水果/敌人占据，冰封期间停止移动 | [ ] 待运行验证 | `SO_FruitConfig.FruitBehavior` +3；`Core/FruitRules` 增 `PickLeapCell`/`PickKnightCell`/`PickIceHopCell`/`PickCellForBehavior`；`Fruit` 行为分派与 `_jumpHeight` 弧线、`IsJumping`；`LevelValidator` 对全部非 Static 行为校验移动节奏并拦未知枚举；`LevelController.SpawnFruit` 开放给测试/后续动态生成；`FruitSpecialRulesTests` 11 + `FruitSpecialBehaviorTests` 5 + 校验 +9；**267 测试全绿**（EditMode 225 / PlayMode 42） |
 | 30×30 正方形地图 + 8 关（v13） | 8 关全部为 **30×30** 正方形（外圈 `#`、内部 28×28 无内墙），P/Q 居中 `(13,14)/(14,14)`，水果/敌人/冰块重新铺满全图、难度递增；`LV_05`–`LV_08` 按 v11 波次真实摆放 `FR_Leap` / `FR_Knight` / `FR_IceHop`；相机正交 Size 6.5→16、Ground 25×17→40×40 完整入镜；选关界面 8 关 4 列×2 行；求解器分波模型修正（后续波不再重复计入地图 `'F'`），8 关 par 全部「合理」 | [ ] 待运行验证 | `LevelValidator.MaxWidth/MaxHeight` 30；`Boot.unity` 相机/地面；`LevelSelectView` 4 列布局；`LV_01`–`LV_08`（4 新资产 + `.meta`）注册进 `SO_GameConfig.levels`；`LevelSolver.Solve` 增 `includeMapFruits` 与 `SolveWaves` 修正；报告/图表重生成（63→111→125→125→128→139→141→168 步，8/8 可解）；校验 +2、网格 +1、求解器 +1、PlayMode 同步 8 关/30×30；**271 测试全绿**（EditMode 229 / PlayMode 42） |
 
+**定级已冻结（2027-01-02）**：`L4.3` 封顶，后续功能扩展不再逐版重新定级、不再逐版复核尺子。每版只做「不回退自查」：① 测试全绿且数量不减少；② 新增配置/规则有校验与测试；③ 改动关卡或规则后同步重跑求解器报告；④ README 状态与 DEVLOG 有记录。仅当「想冲 L5」「动了 L4 证据链（求解器口径 / 测试体系 / 配置校验）」「对外投递/面试前一次性复核」时，才重新评估档位。
+
 **定级记录**
 
 | 日期 | 等级 | 依据 | 下一档差距 |
@@ -129,6 +131,7 @@
 | 2027-01-02 | 功能扩展 v11 待运行验证 | 水果按类型分波生成：开局只有静态红果（`FR_Static`），吃干净后生成移动绿果（`FR_Moving`），出生格被占自动挪最近空格；HUD 剩余数含后续波次；`LevelSolver.SolveWaves` 分波求解；一页变更说明 `docs/change-notes-v11.md`；`FruitWaveRulesTests` 7 + `FruitWaveSpawnTests` 3 + 校验 +1；**242 测试全绿**（EditMode 205 / PlayMode 37） | 用户 Play：第 2 关开局只见红果，吃完全部红果后绿果凭空出现并开始游走；吃光绿果才过关；把出生格用冰封住时绿果应挪到旁边出现 |
 | 2027-01-02 | 功能扩展 v12 待运行验证 | 新增三种水果步法（跃进一格 / 马走日 / 遇冰墙跳到冰墙对面）+ 三个 `FR_*.asset` 注册进 `config.fruits` 表；纯逻辑选落点 + 跳跃弧线表现 + 全行为节奏校验；现有关卡摆放未改；`FruitSpecialRulesTests` 11 + `FruitSpecialBehaviorTests` 5 + 校验 +9；**267 测试全绿**（EditMode 225 / PlayMode 42） | 用户 Play：把 `FR_Leap`/`FR_Knight`/`FR_IceHop` 摆进关卡 `fruitSpawns` 或改 `defaultFruit` 后试玩，观察 2 格跃进 / 马走日 / 跃过冰墙 |
 | 2027-01-02 | 功能扩展 v13 待运行验证 | 8 关全改 30×30 正方形并重排铺满全图，新增 `LV_05`–`LV_08` 注册进 `levels`；相机 Size 16 / Ground 40×40 看全图，选关 8 关 4 列；`LevelValidator` 上限 30；修正 `LevelSolver.SolveWaves` 分波重复计入地图 `'F'` 的 bug；报告/图表重算 8/8 可解且 par 全合理；**271 测试全绿**（EditMode 229 / PlayMode 42） | 用户 Play：选关界面 8 关 4×2 布局、第 1 关居中 P/Q 与 30×30 全图视野；逐关吃光前波后生成后波，第 5–8 关可见橙/紫/青果按步法移动 |
+| 2027-01-02 | **定级冻结于 L4.3**（不再逐版定级） | 用户明确不追求 L5、停止逐版复核；功能扩展 v1–v13 未回退任何 L1–L4 硬指标（测试 82→271，配置/校验/状态机/事件总线/求解器报告均在） | 后续只按上方「不回退自查」维护；唯一欠账：`docs/reports/perf-benchmark.md` 仍为 13×9 四关旧数据，下次开 Unity 时重跑 `PerfBenchmark.RunBenchmark` 即可 |
 
 ---
 
